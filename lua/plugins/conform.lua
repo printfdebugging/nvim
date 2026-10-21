@@ -33,6 +33,7 @@ return {
             local excluded_strings = {
                "automate",
                "scratchpad",
+               "vendor",
             }
             for _, str in ipairs(excluded_strings) do
                if string.match(current_file_path, str) then
