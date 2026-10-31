@@ -12,8 +12,8 @@ local options = {
    cmdheight = 1,
    background = "dark",
    fillchars = "fold: ",
-   tabstop = 3,
-   shiftwidth = 3,
+   tabstop = 8,
+   shiftwidth = 8,
    expandtab = true,
    autoindent = true,
    -- A statement under "case x: {" lines up with the case label, not with the brace.
