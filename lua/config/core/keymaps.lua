@@ -68,13 +68,13 @@ local normal_mode_leader_keymaps = {
    { "gh", ':lua require("neogit").open()<CR>' },
    { "fm", helpers.showManPage },
    { "x", helpers.execute_current_file },
-   { "ct", helpers.selectProgramForCwd },
    { "ol", ":Outline<CR>" },
 }
 
 local normal_mode_keymaps = {
    { "<C-a>", helpers.buildProject },
    { "<C-s>", helpers.runProject },
+   { "<C-S-s>", helpers.selectProgramForCwd },
    { "<C-d>", helpers.runProjectWasm },
    { "<C-f>", helpers.cleanProject },
    { "K", helpers.manOrHoverDoc },
