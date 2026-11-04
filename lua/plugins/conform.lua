@@ -9,6 +9,7 @@ return {
 				lua = { "stylua" },
 				c = { "clang-format" },
 				cpp = { "clang-format" },
+				objc = { "clang-format" },
 				glsl = { "clang-format" },
 				python = { "isort", "black" },
 				typescript = { "prettier" },
