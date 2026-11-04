@@ -710,11 +710,12 @@ function M.selectProgramForCwd()
       height = height,
       row = math.floor((vim.o.lines - height) / 2),
       col = math.floor((vim.o.columns - width) / 2),
-      border = "single",
    })
 
    vim.fn.jobstart(
-      "find build/Debug/bin -maxdepth 1 -type f -perm -u+x -printf '%f\\n' | fzf > "
+      "find build/Debug/bin -maxdepth 1 -type f -perm -u+x -printf '%f\\n' | fzf"
+         .. " --color=marker:#d08770,fg+:#002b36,bg+:#657b83,prompt:#bf616a"
+         .. " --layout=reverse --border sharp --info=inline --prompt='Select a program: ' > "
          .. vim.fn.shellescape(choiceFile),
       {
          term = true,
