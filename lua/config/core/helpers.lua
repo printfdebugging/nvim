@@ -577,15 +577,22 @@ function M.buildProject()
    end
 end
 
+local programsFile = os.getenv("HOME") .. "/.local/state/nvim/programs.lua"
+
+local function readPrograms()
+   local ok, programs = pcall(dofile, programsFile)
+   return ok and programs or {}
+end
+
 function M.runProject()
    local pwd = vim.fn.getcwd()
    if vim.uv.fs_stat(pwd .. "/Makefile") or vim.uv.fs_stat(pwd .. "/makefile") then
-      runCmdInLocList({
-         "make",
-         "VERBOSE=1",
-         "-j 32",
-         "run",
-      })
+      local cmd = { "make", "VERBOSE=1", "-j 32", "run" }
+      local program = readPrograms()[pwd]
+      if program then
+         table.insert(cmd, "PROGRAM=" .. program)
+      end
+      runCmdInLocList(cmd)
    else
       print("ERROR: Makefile not found")
    end
@@ -690,6 +697,39 @@ local writeTableToFile = function(tbl, file)
       fwrite:write("return " .. tabletostr(tbl))
       fwrite:close()
    end
+end
+
+function M.selectProgramForCwd()
+   local cwd = vim.fn.getcwd()
+   local choiceFile = vim.fn.tempname()
+   local width = math.floor(vim.o.columns * 0.8)
+   local height = math.floor(vim.o.lines * 0.6)
+   local win = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true, {
+      relative = "editor",
+      width = width,
+      height = height,
+      row = math.floor((vim.o.lines - height) / 2),
+      col = math.floor((vim.o.columns - width) / 2),
+      border = "single",
+   })
+
+   vim.fn.jobstart(
+      "find build -type f -perm -u+x -not -path '*/CMakeFiles/*' | fzf > " .. vim.fn.shellescape(choiceFile),
+      {
+         term = true,
+         on_exit = function(_, code)
+            pcall(vim.api.nvim_win_close, win, true)
+            local choice = vim.fn.filereadable(choiceFile) == 1 and vim.fn.readfile(choiceFile)[1]
+            os.remove(choiceFile)
+            if code == 0 and choice and choice ~= "" then
+               local programs = readPrograms()
+               programs[cwd] = cwd .. "/" .. choice
+               writeTableToFile(programs, programsFile)
+            end
+         end,
+      }
+   )
+   vim.cmd.startinsert()
 end
 
 M.getProgramPathForCwd = function()

@@ -68,6 +68,7 @@ local normal_mode_leader_keymaps = {
    { "gh", ':lua require("neogit").open()<CR>' },
    { "fm", helpers.showManPage },
    { "x", helpers.execute_current_file },
+   { "ct", helpers.selectProgramForCwd },
    { "ol", ":Outline<CR>" },
 }
 
