@@ -704,7 +704,8 @@ function M.selectProgramForCwd()
    local choiceFile = vim.fn.tempname()
    local width = 50
    local height = 15
-   local win = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true, {
+   local buf = vim.api.nvim_create_buf(false, true)
+   local win = vim.api.nvim_open_win(buf, true, {
       relative = "editor",
       width = width,
       height = height,
@@ -715,7 +716,7 @@ function M.selectProgramForCwd()
    vim.fn.jobstart(
       "find build/Debug/bin -maxdepth 1 -type f -perm -u+x -printf '%f\\n' | fzf"
          .. " --color=marker:#d08770,fg+:#002b36,bg+:#657b83,prompt:#bf616a"
-         .. " --layout=reverse --border sharp --info=inline --prompt='Select a program: ' > "
+         .. " --layout=reverse --border sharp --info=inline --prompt='target: ' > "
          .. vim.fn.shellescape(choiceFile),
       {
          term = true,
@@ -731,6 +732,12 @@ function M.selectProgramForCwd()
          end,
       }
    )
+
+   -- Every terminal gets the mappings from toggle-term.lua, and here the keys belong to fzf.
+   for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, "t")) do
+      vim.api.nvim_buf_del_keymap(buf, "t", map.lhs)
+   end
+
    vim.cmd.startinsert()
 end
 
