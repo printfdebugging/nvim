@@ -697,7 +697,7 @@ function M.selectProgramForCwd()
 	})
 
 	vim.fn.jobstart(
-		"find build/Debug/bin -maxdepth 1 -type f -perm -u+x -printf '%f\\n' | fzf"
+		"find build/Debug/bin -maxdepth 1 -type f -perm -u+x -exec basename {} \\; | fzf"
 			.. " --color=marker:#d08770,fg+:#002b36,bg+:#657b83,prompt:#bf616a"
 			.. " --layout=reverse --border sharp --info=inline --prompt='target: ' > "
 			.. vim.fn.shellescape(choiceFile),
@@ -707,6 +707,7 @@ function M.selectProgramForCwd()
 				pcall(vim.api.nvim_win_close, win, true)
 				local choice = vim.fn.filereadable(choiceFile) == 1 and vim.fn.readfile(choiceFile)[1]
 				os.remove(choiceFile)
+
 				if code == 0 and choice and choice ~= "" then
 					local programs = readPrograms()
 					programs[cwd] = cwd .. "/build/Debug/bin/" .. choice
