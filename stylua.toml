@@ -1,5 +1,5 @@
 column_width = 240
-indent_type = "Spaces"
+indent_type = "Tabs"
 indent_width = 3
 quote_style = "AutoPreferDouble"
 call_parentheses = "Always"

@@ -19,21 +19,21 @@ vim.cmd([[
 
 local markdown_no_warnings = vim.api.nvim_create_augroup("CppFormatingWithClangd", { clear = true })
 vim.api.nvim_create_autocmd("FileType", {
-   pattern = { "markdown" },
-   group = markdown_no_warnings,
-   callback = function(args)
-      vim.api.nvim_create_autocmd("BufEnter", {
-         buffer = args.buf,
-         group = markdown_no_warnings,
-         callback = function()
-            vim.diagnostic.config({ virtual_text = false })
-         end,
-      })
-   end,
+	pattern = { "markdown" },
+	group = markdown_no_warnings,
+	callback = function(args)
+		vim.api.nvim_create_autocmd("BufEnter", {
+			buffer = args.buf,
+			group = markdown_no_warnings,
+			callback = function()
+				vim.diagnostic.config({ virtual_text = false })
+			end,
+		})
+	end,
 })
 
 vim.api.nvim_create_user_command("Help", function(opts)
-   vim.cmd("tab help " .. opts.args)
+	vim.cmd("tab help " .. opts.args)
 end, { nargs = "*" })
 
 -- vim.api.nvim_create_autocmd("FileType", {
@@ -48,35 +48,35 @@ end, { nargs = "*" })
 -- file whose boxes are all in shape comes out of this with the same undo tree and the same cursor
 -- position it went in with. Writing a fresh box from scratch is what the box snippet is for.
 local function reformat_c_docs(buf)
-   local view = vim.fn.winsaveview()
-   if require("config.core.commentbox").reformat_buffer(buf) > 0 then
-      vim.fn.winrestview(view)
-   end
+	local view = vim.fn.winsaveview()
+	if require("config.core.commentbox").reformat_buffer(buf) > 0 then
+		vim.fn.winrestview(view)
+	end
 end
 
 vim.api.nvim_create_user_command("ReformatCDocs", function()
-   reformat_c_docs(0)
+	reformat_c_docs(0)
 end, {})
 
 local reformat_c_docs_group = vim.api.nvim_create_augroup("ReformatCDocs", { clear = true })
 vim.api.nvim_create_autocmd("BufWritePre", {
-   pattern = { "*.c", "*.h", "*.cc", "*.cpp", "*.cxx", "*.hpp", "*.hxx", "*.glsl", "*.vert", "*.frag" },
-   group = reformat_c_docs_group,
-   callback = function(args)
-      local current_file_path = vim.fn.expand("%:p")
-      local excluded_strings = {
-         "automate",
-         "scratchpad",
-      }
+	pattern = { "*.c", "*.h", "*.cc", "*.cpp", "*.cxx", "*.hpp", "*.hxx", "*.glsl", "*.vert", "*.frag" },
+	group = reformat_c_docs_group,
+	callback = function(args)
+		local current_file_path = vim.fn.expand("%:p")
+		local excluded_strings = {
+			"automate",
+			"scratchpad",
+		}
 
-      for _, str in ipairs(excluded_strings) do
-         if string.match(current_file_path, str) then
-            return
-         end
-      end
+		for _, str in ipairs(excluded_strings) do
+			if string.match(current_file_path, str) then
+				return
+			end
+		end
 
-      reformat_c_docs(args.buf)
-   end,
+		reformat_c_docs(args.buf)
+	end,
 })
 
 -- A help file opts out of the contents by carrying "toc=no" in its last few lines. A vim modeline
@@ -86,54 +86,54 @@ vim.api.nvim_create_autocmd("BufWritePre", {
 local HELP_TOC_MARKER_LINES = 1
 
 local function help_toc_disabled(buf)
-   local count = vim.api.nvim_buf_line_count(buf)
-   local from = math.max(0, count - HELP_TOC_MARKER_LINES)
-   for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, from, count, false)) do
-      if line:match("toc%s*=%s*no") then
-         return true
-      end
-   end
-   return false
+	local count = vim.api.nvim_buf_line_count(buf)
+	local from = math.max(0, count - HELP_TOC_MARKER_LINES)
+	for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, from, count, false)) do
+		if line:match("toc%s*=%s*no") then
+			return true
+		end
+	end
+	return false
 end
 
 -- Every write of a help file puts the contents of it in step with the headings it carries, and
 -- :HelpToc does the same to the file in hand. A heading reaches the contents with a link when it
 -- carries a tag of its own.
 local function update_help_toc(buf)
-   if help_toc_disabled(buf) then
-      return false
-   end
+	if help_toc_disabled(buf) then
+		return false
+	end
 
-   local view = vim.fn.winsaveview()
-   local count = vim.api.nvim_buf_line_count(buf)
-   local row = require("config.core.helptoc").update_buffer(buf, { create = true })
-   if not row then
-      return
-   end
+	local view = vim.fn.winsaveview()
+	local count = vim.api.nvim_buf_line_count(buf)
+	local row = require("config.core.helptoc").update_buffer(buf, { create = true })
+	if not row then
+		return
+	end
 
-   -- The contents sits at the top of the file, so text below it moves down by however many lines
-   -- it gained, and the view has to move with it to stay on the same words.
-   local grown = vim.api.nvim_buf_line_count(buf) - count
-   if view.lnum >= row then
-      view.lnum = view.lnum + grown
-      view.topline = math.max(1, view.topline + grown)
-   end
-   vim.fn.winrestview(view)
+	-- The contents sits at the top of the file, so text below it moves down by however many lines
+	-- it gained, and the view has to move with it to stay on the same words.
+	local grown = vim.api.nvim_buf_line_count(buf) - count
+	if view.lnum >= row then
+		view.lnum = view.lnum + grown
+		view.topline = math.max(1, view.topline + grown)
+	end
+	vim.fn.winrestview(view)
 end
 
 vim.api.nvim_create_user_command("HelpToc", function()
-   if update_help_toc(0) == false then
-      vim.notify("HelpToc: this file carries toc=no", vim.log.levels.INFO)
-   end
+	if update_help_toc(0) == false then
+		vim.notify("HelpToc: this file carries toc=no", vim.log.levels.INFO)
+	end
 end, {})
 
 local help_toc_group = vim.api.nvim_create_augroup("HelpToc", { clear = true })
 vim.api.nvim_create_autocmd("BufWritePre", {
-   pattern = { "*.txt" },
-   group = help_toc_group,
-   callback = function(args)
-      if vim.bo[args.buf].filetype == "help" then
-         update_help_toc(args.buf)
-      end
-   end,
+	pattern = { "*.txt" },
+	group = help_toc_group,
+	callback = function(args)
+		if vim.bo[args.buf].filetype == "help" then
+			update_help_toc(args.buf)
+		end
+	end,
 })
