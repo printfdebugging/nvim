@@ -550,13 +550,19 @@ function runCmdInLocList(cmd)
 	attachCcLoclist(locListId)
 end
 
+local function get_jobs()
+	local result = vim.fn.system("getconf _NPROCESSORS_ONLN")
+	return tonumber(vim.trim(result)) or 4
+end
+
 function M.buildProject()
 	local pwd = vim.fn.getcwd()
 	if vim.uv.fs_stat(pwd .. "/Makefile") or vim.uv.fs_stat(pwd .. "/makefile") then
 		runCmdInLocList({
 			"make",
 			"VERBOSE=1",
-			"-j 32",
+			"-j",
+			get_jobs(),
 			"build",
 		})
 	else
@@ -574,7 +580,7 @@ end
 function M.runProject()
 	local pwd = vim.fn.getcwd()
 	if vim.uv.fs_stat(pwd .. "/Makefile") or vim.uv.fs_stat(pwd .. "/makefile") then
-		local cmd = { "make", "VERBOSE=1", "-j 32", "run" }
+		local cmd = { "make", "VERBOSE=1", "-j", get_jobs(), "run" }
 		local program = readPrograms()[pwd]
 		if program then
 			table.insert(cmd, "PROGRAM=" .. program)
@@ -591,7 +597,8 @@ function M.runProjectWasm()
 		runCmdInLocList({
 			"make",
 			"VERBOSE=1",
-			"-j 32",
+			"-j",
+			get_jobs(),
 			"run-wasm",
 		})
 	else
@@ -605,7 +612,8 @@ function M.cleanProject()
 		runCmdInLocList({
 			"make",
 			"VERBOSE=1",
-			"-j 32",
+			"-j",
+			get_jobs(),
 			"clean",
 		})
 	else
