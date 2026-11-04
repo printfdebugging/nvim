@@ -702,8 +702,8 @@ end
 function M.selectProgramForCwd()
    local cwd = vim.fn.getcwd()
    local choiceFile = vim.fn.tempname()
-   local width = math.floor(vim.o.columns * 0.8)
-   local height = math.floor(vim.o.lines * 0.6)
+   local width = 50
+   local height = 15
    local win = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true, {
       relative = "editor",
       width = width,
@@ -714,7 +714,8 @@ function M.selectProgramForCwd()
    })
 
    vim.fn.jobstart(
-      "find build -type f -perm -u+x -not -path '*/CMakeFiles/*' | fzf > " .. vim.fn.shellescape(choiceFile),
+      "find build/Debug/bin -maxdepth 1 -type f -perm -u+x -printf '%f\\n' | fzf > "
+         .. vim.fn.shellescape(choiceFile),
       {
          term = true,
          on_exit = function(_, code)
@@ -723,7 +724,7 @@ function M.selectProgramForCwd()
             os.remove(choiceFile)
             if code == 0 and choice and choice ~= "" then
                local programs = readPrograms()
-               programs[cwd] = cwd .. "/" .. choice
+               programs[cwd] = cwd .. "/build/Debug/bin/" .. choice
                writeTableToFile(programs, programsFile)
             end
          end,
