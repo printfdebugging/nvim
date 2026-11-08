@@ -32,11 +32,15 @@ local SECTION_INDENT = 6
 -- as a heading.
 local NUMBERED_HEADING = "^(%d+)%.(%d*)%s+(.-)%s+%*(%S+)%*%s*~?%s*$"
 
--- The name in the tag on the first line of the buffer, which every tag in the file is prefixed
--- with. Many logs share one tags file, so a section called SUMMARY in two of them needs the two
--- tags to differ. Falls back to the file name, and to the directory name for a file called index,
--- which is what a log is called.
+-- What every heading tag in the file starts with. Many logs share one tags file, so a section
+-- called SUMMARY in two of them needs the two tags to differ.
 function M.tag_prefix(buf)
+	return M.file_tag(buf)
+end
+
+-- The name in the tag on the first line of the buffer. Falls back to the file name, and to the
+-- directory name for a file called index, which is what a log is called.
+function M.file_tag(buf)
 	buf = buf or 0
 	local first = (vim.api.nvim_buf_get_lines(buf, 0, 1, false))[1] or ""
 	local name = first:match("^%*(%S+)%*%s*$")
@@ -408,12 +412,12 @@ function M.update_buffer(buf, opts)
 
 	-- The contents carries the name of the file as its tag, which makes it the place a link to the
 	-- file lands. A file whose first line already carries that tag gives the contents a tag of its own.
-	local prefix = M.tag_prefix(buf)
-	local contents_tag = prefix
+	local name = M.file_tag(buf)
+	local contents_tag = name
 	for row, line in ipairs(lines) do
 		local inside = region and row >= region.first and row <= region.last
-		if prefix and not inside and line:find("*" .. prefix .. "*", 1, true) then
-			contents_tag = prefix .. "-" .. M.CONTENTS_TITLE:lower()
+		if name and not inside and line:find("*" .. name .. "*", 1, true) then
+			contents_tag = name .. "-" .. M.CONTENTS_TITLE:lower()
 		end
 	end
 	local block = M.contents(contents_tag, headings)
