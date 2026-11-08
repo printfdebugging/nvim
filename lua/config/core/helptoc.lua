@@ -9,8 +9,8 @@
 
 local M = {}
 
--- The column the prose and the centred heading text live in, and the column a heading's tag and a
--- contents link end on. It is the textwidth of the current buffer, or 74 where the buffer sets none.
+-- The column a heading's tag and a contents link end on, which is the textwidth of the current
+-- buffer, or 74 where the buffer sets none.
 function M.text_width()
 	local width = vim.bo.textwidth
 	return width > 0 and width or 74
@@ -311,11 +311,10 @@ local function contents_region(lines)
 	return nil
 end
 
--- The contents block for the given headings: the heading of the block itself, then a numbered line
--- for each entry, with the sections of one dated entry indented under it. An entry is counted 1, 2,
--- 3 and the sections inside the second of those are 2.1, 2.2.
-function M.contents(prefix, headings)
-	local contents_tag = prefix and (prefix .. "-" .. M.CONTENTS_TITLE:lower()) or nil
+-- The contents block for the given headings: the heading of the block itself carrying the given
+-- tag, then a numbered line for each entry, with the sections of one entry indented under it. An
+-- entry is counted 1, 2, 3 and the sections inside the second of those are 2.1, 2.2.
+function M.contents(contents_tag, headings)
 	local block = { M.contents_line(contents_tag), "" }
 	number_headings(headings)
 	for _, heading in ipairs(headings) do
@@ -361,7 +360,17 @@ function M.update_buffer(buf, opts)
 		return nil
 	end
 
-	local block = M.contents(M.tag_prefix(buf), headings)
+	-- The contents carries the name of the file as its tag, which makes it the place a link to the
+	-- file lands. A file whose first line already carries that tag gives the contents a tag of its own.
+	local prefix = M.tag_prefix(buf)
+	local contents_tag = prefix
+	for row, line in ipairs(lines) do
+		local inside = region and row >= region.first and row <= region.last
+		if prefix and not inside and line:find("*" .. prefix .. "*", 1, true) then
+			contents_tag = prefix .. "-" .. M.CONTENTS_TITLE:lower()
+		end
+	end
+	local block = M.contents(contents_tag, headings)
 
 	-- The number a heading carries follows from where it stands, so a heading put in between two
 	-- others moves the numbers of the ones after it.

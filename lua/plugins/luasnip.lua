@@ -99,14 +99,9 @@ date: <>
 			}
 		end
 
-		local function title_line()
-			return vim.fn.expand("%:t")
-		end
-
 		ls.add_snippets("help", {
 			s("heading", heading(1)),
 			s("subheading", heading(2)),
-			s("title", fmt("*<>*", { f(title_line) }, { delimiters = "<>" })),
 
 			s(
 				"codeblock",

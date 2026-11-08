@@ -473,8 +473,7 @@ function M.followWikiLink()
 
 		local file = io.open(page, "w")
 		if file then
-			file:write("*" .. path .. "*\n\n\n")
-			file:write("vim:ft=help")
+			file:write("\n\nvim:ft=help")
 			file:close()
 		end
 	end
