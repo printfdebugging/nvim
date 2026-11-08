@@ -72,12 +72,17 @@ function M.heading_tag(prefix, text)
 end
 
 -- The given tag, or the first numbered form of it that the buffer does not hold yet. Two sections
--- of a log can carry the same name, and two tags of the same name break the jump to either.
-function M.unique_tag(buf, tag)
+-- of a log can carry the same name, and two tags of the same name break the jump to either. The
+-- optional one based skip_row is a line left out of the search, such as the heading being written.
+function M.unique_tag(buf, tag, skip_row)
 	if not tag then
 		return nil
 	end
-	local text = table.concat(vim.api.nvim_buf_get_lines(buf or 0, 0, -1, false), "\n")
+	local lines = vim.api.nvim_buf_get_lines(buf or 0, 0, -1, false)
+	if skip_row then
+		table.remove(lines, skip_row)
+	end
+	local text = table.concat(lines, "\n")
 	local function taken(candidate)
 		return text:find("*" .. candidate .. "*", 1, true) ~= nil
 	end
