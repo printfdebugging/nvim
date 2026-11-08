@@ -255,7 +255,7 @@ function M:render_grid(loc)
   for _, line in ipairs(lines) do
     text_width = math.max(text_width, vim.api.nvim_strwidth(line))
   end
-  local offset = range[2]
+  local offset = range[2] + M.indent_width(self.buf, range[1] - 1)
   local has_after = lines[#lines]:sub(range[4] + 1):find("%S") ~= nil
   local has_before = lines[1]:sub(1, range[2]):find("%S") ~= nil
   local conceal = self.opts.conceal and "" or nil
@@ -368,6 +368,24 @@ function M:render_grid(loc)
     }
     self:_render(extmarks)
   end
+end
+
+-- The width of the virtual text other plugins draw inline at the start of a line, such as the
+-- indent render-markdown gives the text under a heading.
+---@param buf number
+---@param row number 0-based
+function M.indent_width(buf, row)
+  local width = 0
+  local marks = vim.api.nvim_buf_get_extmarks(buf, -1, { row, 0 }, { row, 0 }, { details = true })
+  for _, mark in ipairs(marks) do
+    local details = mark[4]
+    if details.ns_id ~= ns and details.virt_text_pos == "inline" then
+      for _, chunk in ipairs(details.virt_text or {}) do
+        width = width + vim.api.nvim_strwidth(chunk[1])
+      end
+    end
+  end
+  return width
 end
 
 ---@param extmarks snacks.image.Extmark[]
