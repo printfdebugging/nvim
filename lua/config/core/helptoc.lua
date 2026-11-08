@@ -273,8 +273,8 @@ local function contents_region(lines)
 end
 
 -- The contents block for the given headings: the heading of the block itself, then a numbered line
--- for each entry, with the sections of one dated entry indented under it and a blank line between
--- entries. An entry is counted 1, 2, 3 and the sections inside the second of those are 2.1, 2.2.
+-- for each entry, with the sections of one dated entry indented under it. An entry is counted 1, 2,
+-- 3 and the sections inside the second of those are 2.1, 2.2.
 function M.contents(prefix, headings)
 	local contents_tag = prefix and (prefix .. "-" .. M.CONTENTS_TITLE:lower()) or nil
 	local block = { M.contents_line(contents_tag), "" }
@@ -282,9 +282,6 @@ function M.contents(prefix, headings)
 	local sections = 0
 	for _, heading in ipairs(headings) do
 		if heading.level == 1 then
-			if entries > 0 then
-				table.insert(block, "")
-			end
 			entries = entries + 1
 			sections = 0
 			-- A dated entry opens with the name of whoever wrote it, which every entry of a log
