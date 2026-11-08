@@ -473,7 +473,7 @@ function M.followWikiLink()
 
 		local file = io.open(page, "w")
 		if file then
-			file:write("\n\nvim:ft=help")
+			file:write("\n\nvim: set ft=help: prefix=" .. path)
 			file:close()
 		end
 	end
