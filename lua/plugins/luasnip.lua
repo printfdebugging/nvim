@@ -11,6 +11,7 @@ return {
 	config = function()
 		require("luasnip.loaders.from_vscode").lazy_load()
 		local ls = require("luasnip")
+		ls.config.set_config({ update_events = "TextChanged,TextChangedI" })
 
 		local s = ls.snippet
 		local i = ls.insert_node
@@ -67,106 +68,44 @@ date: <>
 		-- the widths and builds the lines these snippets write.
 		local helptoc = require("config.core.helptoc")
 
-		-- The tag of a dated entry is the moment it was written, which is the one thing about an
-		-- entry that no other entry of the same log shares.
-		local function heading_lines()
-			local user = vim.trim(vim.fn.system("whoami"))
-			local date = vim.trim(vim.fn.system("date"))
-			local prefix = helptoc.tag_prefix(0)
-			local tag = nil
-			if prefix then
-				tag = helptoc.unique_tag(0, prefix .. "-" .. vim.fn.strftime("%Y-%m-%d-%H%M"))
+		-- What follows the text of a heading as it is typed: the spaces and the tag that end the line
+		-- at the textwidth. The tag is worked out again on every keystroke.
+		local function heading_tail(number, text)
+			text = vim.trim(text)
+			if text == "" then
+				return ""
 			end
-			return helptoc.entry_lines(user, date, tag)
+			local buf = vim.api.nvim_get_current_buf()
+			local row = vim.api.nvim_win_get_cursor(0)[1]
+			local prefix = helptoc.tag_prefix(buf)
+			local tag = prefix and helptoc.unique_tag(buf, helptoc.heading_tag(prefix, text), row)
+			return helptoc.heading_line(number, text, tag):sub(#number + #text + 2)
+		end
+
+		-- A numbered heading of the given level. The number is the one the heading gets where it is
+		-- written, and every write of the file numbers the headings again.
+		local function heading(level)
+			local number
+			return {
+				f(function()
+					number = helptoc.next_number(0, vim.api.nvim_win_get_cursor(0)[1], level)
+					return number .. " "
+				end),
+				i(1),
+				f(function(args)
+					return heading_tail(number, args[1][1] or "")
+				end, { 1 }),
+				t({ "", "" }),
+			}
 		end
 
 		local function title_line()
 			return vim.fn.expand("%:t")
 		end
 
-		local function subheading_line(buf, text)
-			local prefix = helptoc.tag_prefix(buf)
-			local tag = nil
-			if prefix then
-				tag = helptoc.unique_tag(buf, helptoc.heading_tag(prefix, text))
-			end
-			return helptoc.section_line(text, tag)
-		end
-
-		-- Ask for one line of text in a small window that floats over the line the text will land
-		-- on, centred across the same width the heading dashes span. The answer arrives through
-		-- on_confirm, and a cancelled prompt passes nil instead.
-		local INPUT_WIDTH = 40
-
-		local function float_input(prompt, target_win, target_row, on_confirm)
-			local buf = vim.api.nvim_create_buf(false, true)
-			-- The border adds a column on each side, so the box is one wider than its text area.
-			local col = math.max(0, math.floor((helptoc.text_width() - (INPUT_WIDTH + 2)) / 2))
-			local win = vim.api.nvim_open_win(buf, true, {
-				relative = "win",
-				win = target_win,
-				bufpos = { target_row - 1, 0 },
-				row = 0,
-				col = col,
-				width = INPUT_WIDTH,
-				height = 1,
-				style = "minimal",
-				border = "rounded",
-				title = " " .. prompt .. " ",
-				title_pos = "center",
-			})
-
-			local function finish(accept)
-				local text = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ""
-				vim.api.nvim_win_close(win, true)
-				on_confirm(accept and text or nil)
-			end
-
-			vim.keymap.set({ "i", "n" }, "<CR>", function()
-				finish(true)
-			end, { buffer = buf })
-			for _, key in ipairs({ "<Esc>", "<C-c>" }) do
-				vim.keymap.set({ "i", "n" }, key, function()
-					finish(false)
-				end, { buffer = buf })
-			end
-
-			vim.cmd("startinsert")
-		end
-
-		-- The prompt runs after the snippet has finished expanding, so the line it writes goes in
-		-- from here rather than out of a snippet node. LuaSnip evaluates a function node several
-		-- times for one expansion, so the flag keeps a single prompt on screen.
-		local subheading_prompt_open = false
-
-		local function prompt_subheading()
-			if subheading_prompt_open then
-				return ""
-			end
-			subheading_prompt_open = true
-
-			local win = vim.api.nvim_get_current_win()
-			local buf = vim.api.nvim_win_get_buf(win)
-			local row = vim.api.nvim_win_get_cursor(win)[1]
-
-			vim.schedule(function()
-				float_input("Subheading", win, row, function(text)
-					subheading_prompt_open = false
-					if not text then
-						return
-					end
-					vim.api.nvim_buf_set_lines(buf, row - 1, row, false, { subheading_line(buf, text), "" })
-					vim.api.nvim_win_set_cursor(win, { row + 1, 0 })
-					vim.cmd("startinsert")
-				end)
-			end)
-
-			return ""
-		end
-
 		ls.add_snippets("help", {
-			s("heading", { f(heading_lines), t({ "", "" }) }),
-			s("subheading", { f(prompt_subheading) }),
+			s("heading", heading(1)),
+			s("subheading", heading(2)),
 			s("title", fmt("*<>*", { f(title_line) }, { delimiters = "<>" })),
 
 			s(

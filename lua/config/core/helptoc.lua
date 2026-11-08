@@ -118,33 +118,6 @@ local function align(left, right)
 	return left .. string.rep(" ", gap) .. right
 end
 
--- The two lines of a dated entry: the rule, then the name and the date with the tag on the right.
--- The rule runs the whole width of the line, so it reaches as far as the tag that follows it.
-function M.entry_lines(user, date, tag)
-	local left = "@" .. user
-	local pad = math.max(1, M.text_width() - display_width(left) - display_width(date))
-	local line = left .. string.rep(" ", pad) .. date
-	if tag then
-		line = align(line, "*" .. tag .. "*")
-	end
-	return { string.rep("-", M.text_width()), line }
-end
-
--- One section heading: the text against the left edge, then the tag out at the right edge, then
--- the tilde that makes Vim draw the line as a heading. The tilde is the last thing on the line and
--- the tag comes before it, which is the one order the parser reads as a heading. The whole width
--- of the line is left for the heading and its tag, so both have room to say what they mean.
-function M.section_line(text, tag)
-	local title = vim.trim(tostring(text))
-	if title == "" then
-		return "~"
-	end
-	if not tag then
-		return title .. " ~"
-	end
-	return align(title, "*" .. tag .. "* ~")
-end
-
 -- One numbered heading: the number, the text, and the tag against the right edge, then the tilde.
 function M.heading_line(number, text, tag)
 	local left = number .. " " .. vim.trim(tostring(text))

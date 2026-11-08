@@ -104,6 +104,12 @@ local function update_help_toc(buf)
 		return false
 	end
 
+	-- Renumbering rewrites heading lines, and a heading snippet still being typed would carry its
+	-- tag on to whatever text lands in its place, so the snippet ends here.
+	if package.loaded["luasnip"] and require("luasnip.session").current_nodes[vim.api.nvim_get_current_buf()] then
+		require("luasnip").unlink_current()
+	end
+
 	local view = vim.fn.winsaveview()
 	local count = vim.api.nvim_buf_line_count(buf)
 	local row = require("config.core.helptoc").update_buffer(buf, { create = true })
