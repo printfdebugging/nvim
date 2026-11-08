@@ -9,11 +9,16 @@
 
 local M = {}
 
--- The column the prose and the centred heading text live in, and the column a heading's tag and a
--- contents link end on. A heading reaches further right than the prose so its tag has room of its
--- own out of the way of the text.
-M.TEXT_WIDTH = 74
+-- The column a heading's tag and a contents link end on. A heading reaches further right than the
+-- prose so its tag has room of its own out of the way of the text.
 M.LINE_WIDTH = 120
+
+-- The column the prose and the centred heading text live in, which is the textwidth of the current
+-- buffer, or 74 where the buffer sets none.
+function M.text_width()
+	local width = vim.bo.textwidth
+	return width > 0 and width or 74
+end
 
 -- How long a generated tag is allowed to get. Words come off the end of a long heading until the
 -- tag fits, so the tag stays short enough to type.
@@ -112,7 +117,7 @@ end
 -- The rule runs the whole width of the line, so it reaches as far as the tag that follows it.
 function M.entry_lines(user, date, tag)
 	local left = "@" .. user
-	local pad = math.max(1, M.TEXT_WIDTH - display_width(left) - display_width(date))
+	local pad = math.max(1, M.text_width() - display_width(left) - display_width(date))
 	local line = left .. string.rep(" ", pad) .. date
 	if tag then
 		line = align(line, "*" .. tag .. "*")

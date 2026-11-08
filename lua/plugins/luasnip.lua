@@ -66,7 +66,6 @@ date: <>
 		-- The contents of a log is written from the tags the headings carry, so the same module holds
 		-- the widths and builds the lines these snippets write.
 		local helptoc = require("config.core.helptoc")
-		local DASH_WIDTH = helptoc.TEXT_WIDTH
 
 		-- The tag of a dated entry is the moment it was written, which is the one thing about an
 		-- entry that no other entry of the same log shares.
@@ -102,7 +101,7 @@ date: <>
 		local function float_input(prompt, target_win, target_row, on_confirm)
 			local buf = vim.api.nvim_create_buf(false, true)
 			-- The border adds a column on each side, so the box is one wider than its text area.
-			local col = math.max(0, math.floor((DASH_WIDTH - (INPUT_WIDTH + 2)) / 2))
+			local col = math.max(0, math.floor((helptoc.text_width() - (INPUT_WIDTH + 2)) / 2))
 			local win = vim.api.nvim_open_win(buf, true, {
 				relative = "win",
 				win = target_win,
