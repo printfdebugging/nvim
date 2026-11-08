@@ -28,6 +28,10 @@ M.CONTENTS_TITLE = "CONTENTS"
 local ENTRY_INDENT = 3
 local SECTION_INDENT = 6
 
+-- A numbered heading: "1." or "1.2", the text, the tag, and the tilde that makes Vim draw the line
+-- as a heading.
+local NUMBERED_HEADING = "^(%d+)%.(%d*)%s+(.-)%s+%*(%S+)%*%s*~?%s*$"
+
 -- The name in the tag on the first line of the buffer, which every tag in the file is prefixed
 -- with. Many logs share one tags file, so a section called SUMMARY in two of them needs the two
 -- tags to differ. Falls back to the file name, and to the directory name for a file called index,
@@ -141,6 +145,15 @@ function M.section_line(text, tag)
 	return align(title, "*" .. tag .. "* ~")
 end
 
+-- One numbered heading: the number, the text, and the tag against the right edge, then the tilde.
+function M.heading_line(number, text, tag)
+	local left = number .. " " .. vim.trim(tostring(text))
+	if not tag then
+		return left .. " ~"
+	end
+	return align(left, "*" .. tag .. "* ~")
+end
+
 -- The line the contents opens on. It carries a tag so the contents can be jumped back to, and it
 -- ends there rather than in a tilde, which leaves it a line of the file rather than a heading of
 -- its own.
@@ -222,7 +235,7 @@ function M.headings(buf)
 		if head then
 			local row = ({ head:range() })[1] + 1
 			local line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ""
-			if not seen[row] and not is_contents_line(line) then
+			if not seen[row] and not line:match(NUMBERED_HEADING) and not is_contents_line(line) then
 				seen[row] = true
 				local tag = tag_text(head, buf) or tag_text(node, buf)
 				local text = vim.treesitter.get_node_text(head, buf):gsub("%*%S+%*", "")
@@ -237,6 +250,28 @@ function M.headings(buf)
 			end
 		end
 	end
+	for row, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+		local major, minor, text, tag = line:match(NUMBERED_HEADING)
+		if major and not seen[row] then
+			local node = vim.treesitter.get_node({ bufnr = buf, pos = { row - 1, 0 } })
+			while node and node:type() ~= "codeblock" do
+				node = node:parent()
+			end
+			if not node then
+				table.insert(headings, {
+					row = row,
+					top = row,
+					level = minor == "" and 1 or 2,
+					text = text,
+					tag = tag,
+					numbered = true,
+				})
+			end
+		end
+	end
+	table.sort(headings, function(a, b)
+		return a.row < b.row
+	end)
 	return headings
 end
 
@@ -258,6 +293,21 @@ local function number_headings(headings)
 		end
 	end
 	return entries, sections
+end
+
+-- The number the next heading of the given level gets when it goes in at the given one based row.
+function M.next_number(buf, row, level)
+	local above = {}
+	for _, heading in ipairs(M.headings(buf)) do
+		if heading.row < row then
+			table.insert(above, heading)
+		end
+	end
+	local entries, sections = number_headings(above)
+	if level == 1 or entries == 0 then
+		return (entries + 1) .. "."
+	end
+	return entries .. "." .. (sections + 1)
 end
 
 -- Where the contents block starts and ends, or nothing when the file has none. The block opens on
@@ -339,6 +389,17 @@ function M.update_buffer(buf, opts)
 	end
 
 	local block = M.contents(M.tag_prefix(buf), headings)
+
+	-- The number a heading carries follows from where it stands, so a heading put in between two
+	-- others moves the numbers of the ones after it.
+	for _, heading in ipairs(headings) do
+		if heading.numbered then
+			local line = M.heading_line(heading.number, heading.text, heading.tag)
+			if line ~= lines[heading.row] then
+				vim.api.nvim_buf_set_lines(buf, heading.row - 1, heading.row, false, { line })
+			end
+		end
+	end
 
 	if region then
 		if #block == region.last - region.first + 1 and same_lines(block, lines, region.first) then
