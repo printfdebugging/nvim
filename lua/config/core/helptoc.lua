@@ -9,12 +9,8 @@
 
 local M = {}
 
--- The column a heading's tag and a contents link end on. A heading reaches further right than the
--- prose so its tag has room of its own out of the way of the text.
-M.LINE_WIDTH = 120
-
--- The column the prose and the centred heading text live in, which is the textwidth of the current
--- buffer, or 74 where the buffer sets none.
+-- The column the prose and the centred heading text live in, and the column a heading's tag and a
+-- contents link end on. It is the textwidth of the current buffer, or 74 where the buffer sets none.
 function M.text_width()
 	local width = vim.bo.textwidth
 	return width > 0 and width or 74
@@ -114,7 +110,7 @@ end
 -- between the two when they are together wider than the line. The edge is where the piece ends on
 -- screen, so a tag and a contents link come out on the same column as each other.
 local function align(left, right)
-	local gap = math.max(1, M.LINE_WIDTH - display_width(left) - display_width(right))
+	local gap = math.max(1, M.text_width() - display_width(left) - display_width(right))
 	return left .. string.rep(" ", gap) .. right
 end
 
@@ -127,7 +123,7 @@ function M.entry_lines(user, date, tag)
 	if tag then
 		line = align(line, "*" .. tag .. "*")
 	end
-	return { string.rep("-", M.LINE_WIDTH), line }
+	return { string.rep("-", M.text_width()), line }
 end
 
 -- One section heading: the text against the left edge, then the tag out at the right edge, then
