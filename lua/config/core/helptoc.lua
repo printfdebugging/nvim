@@ -225,7 +225,8 @@ function M.headings(buf)
 		local head = child_of_type(node, "heading")
 		if head then
 			local row = ({ head:range() })[1] + 1
-			if not seen[row] then
+			local line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ""
+			if not seen[row] and not is_contents_line(line) then
 				seen[row] = true
 				local tag = tag_text(head, buf) or tag_text(node, buf)
 				local text = vim.treesitter.get_node_text(head, buf):gsub("%*%S+%*", "")
