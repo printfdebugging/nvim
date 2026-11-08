@@ -113,31 +113,27 @@ function M:error()
   if self.opts.inline then
     return
   end
-  local msg = "# Image Conversion Failed:\n\n"
-  local convert = self.img._convert
-  if convert then
-    for _, step in ipairs(convert.steps) do
-      if step.err then
-        msg = msg .. "## " .. step.name .. "\n\n" .. step.err .. "\n\n"
-        if step.proc then
-          msg = msg
-            .. Snacks.debug.cmd({
-              cmd = step.proc.opts.cmd,
-              args = step.proc.opts.args,
-              cwd = step.proc.opts.cwd,
-              notify = false,
-            })
-          msg = msg .. "\n\n# Output\n" .. vim.trim(step.proc:out() .. "\n" .. step.proc:err()) .. "\n"
-        end
-      end
-    end
+  -- An image that cannot be shown, such as a broken png, is drawn as an outlined box that carries
+  -- its name, in the color of the window separators.
+  local win = vim.fn.bufwinid(self.buf)
+  local columns = win > 0 and vim.api.nvim_win_get_width(win) or 80
+  local width = math.max(20, math.min(columns - 6, 60))
+  local pad = string.rep(" ", math.floor((columns - width) / 2))
+  local name = vim.fn.strcharpart(vim.fs.basename(self.img.src), 0, width - 4)
+  local left = math.floor((width - 2 - vim.fn.strchars(name)) / 2)
+  local blank = pad .. "\u{2502}" .. string.rep(" ", width - 2) .. "\u{2502}"
+  local lines = { "", pad .. "\u{250C}" .. string.rep("\u{2500}", width - 2) .. "\u{2510}" }
+  for line = 1, 9 do
+    lines[#lines + 1] = line == 5
+        and pad .. "\u{2502}" .. string.rep(" ", left) .. name .. string.rep(" ", width - 2 - left - vim.fn.strchars(name)) .. "\u{2502}"
+      or blank
   end
-  local lines = vim.split(msg, "\n")
+  lines[#lines + 1] = pad .. "\u{2514}" .. string.rep("\u{2500}", width - 2) .. "\u{2518}"
   vim.bo[self.buf].modifiable = true
   vim.api.nvim_buf_set_lines(self.buf, 0, -1, false, lines)
   vim.bo[self.buf].modifiable = false
-  if not vim.treesitter.start(self.buf, "markdown") then
-    vim.bo[self.buf].syntax = "markdown"
+  for row = 1, #lines - 1 do
+    vim.api.nvim_buf_set_extmark(self.buf, ns, row, 0, { end_row = row, end_col = #lines[row + 1], hl_group = "WinSeparator" })
   end
 end
 
