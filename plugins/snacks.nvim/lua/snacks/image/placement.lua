@@ -230,6 +230,8 @@ function M:render_grid(loc)
       fg = self.img.id,
       sp = self.id,
       bg = Snacks.image.config.debug.placement and "#FF007C" or "none",
+      -- The placement id travels in the underline colour, which is only sent with an underline.
+      underline = true,
       nocombine = true,
     },
   })
