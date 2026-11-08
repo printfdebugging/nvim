@@ -27,5 +27,6 @@ return {
 			placeholders = true,
 		})
 		require("snacks").setup(opts)
+		require("config.core.helpimages").setup()
 	end,
 }
