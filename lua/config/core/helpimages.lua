@@ -14,7 +14,7 @@
 
 local M = {}
 
-local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true }
+local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true, avif = true, heic = true, tiff = true, tif = true, svg = true, ico = true }
 
 -- Every image leaves this many empty columns on each side of the textwidth.
 local margin = 3
