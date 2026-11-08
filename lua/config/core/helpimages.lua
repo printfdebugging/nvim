@@ -34,7 +34,8 @@ local placed = {}
 local render
 
 -- A PNG file is read without being converted, so one that does not start with the PNG signature,
--- such as a download that failed, is left as a link.
+-- such as a download that failed, is left as a link. In a gallery it is drawn as an empty box
+-- that holds its place and carries its name.
 local function readable(path, extension)
 	if extension:lower() ~= "png" then
 		return true
@@ -64,7 +65,7 @@ local function find_links(buf)
 			local name = inner:match("^(%S+)")
 			local extension = name and name:match("%.(%w+)$")
 			local path = extension and formats[extension:lower()] and vim.fs.joinpath(dir, "assets", name)
-			if path and vim.uv.fs_stat(path) and readable(path, extension) then
+			if path and vim.uv.fs_stat(path) then
 				local alone = (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$") ~= nil
 				local blank = 0
 				while alone and lines[row + blank + 1] and lines[row + blank + 1]:match("^%s*$") do
@@ -77,6 +78,7 @@ local function find_links(buf)
 					first = first,
 					last = last,
 					path = path,
+					broken = not readable(path, extension),
 					width = tonumber(inner:match("width=(%d+)")),
 					height = tonumber(inner:match("height=(%d+)")),
 				})
@@ -187,6 +189,43 @@ local function remove_area(buf, id)
 	vim.api.nvim_buf_set_lines(buf, mark[1], mark[1] + count, false, {})
 end
 
+-- The width over the height, in cells, of the box that stands in for an image that cannot be read.
+local missing_aspect = 2.4
+
+-- Draws the outline of a box where the image of a broken link would stand, with its name inside.
+local function draw_missing(buf, link, options)
+	local width, height = options.max_width, options.max_height
+	local top, column, limit = options.at[1], options.at[2], options.at[3]
+	if width < 2 or height < 2 then
+		return
+	end
+
+	local name = vim.fn.strcharpart(vim.fs.basename(link.path), 0, width - 4)
+	local middle = math.floor((height - 1) / 2)
+	for line = 0, height - 1 do
+		local row = top - 1 + line
+		if row > limit - 1 or row >= vim.api.nvim_buf_line_count(buf) then
+			break
+		end
+
+		local text
+		if line == 0 then
+			text = "\u{250C}" .. string.rep("\u{2500}", width - 2) .. "\u{2510}"
+		elseif line == height - 1 then
+			text = "\u{2514}" .. string.rep("\u{2500}", width - 2) .. "\u{2518}"
+		else
+			local inside = line == middle and name or ""
+			local left = math.floor((width - 2 - vim.fn.strchars(inside)) / 2)
+			text = "\u{2502}" .. string.rep(" ", left) .. inside .. string.rep(" ", width - 2 - left - vim.fn.strchars(inside)) .. "\u{2502}"
+		end
+		vim.api.nvim_buf_set_extmark(buf, namespace, row, 0, {
+			virt_text = { { text, "WinSeparator" } },
+			virt_text_pos = "overlay",
+			virt_text_win_col = column,
+		})
+	end
+end
+
 local function single_options(link, textwidth)
 	local cell = Snacks.image.terminal.size()
 	local limit = Snacks.image.config.doc
@@ -207,10 +246,10 @@ end
 
 -- Lays a gallery out in rows, and returns the options of each image and the lines the gallery
 -- covers below its first line. It returns nothing while the size of any image is still unknown.
-local function gallery_options(group, aspects, textwidth)
+local function gallery_options(group, aspects, textwidth, top, limit)
 	local options = {}
 	local room = textwidth - 2 * margin
-	local row = group[1].row
+	local row = top
 	for start = 1, #group, gallery_columns do
 		local count = math.min(gallery_columns, #group - start + 1)
 		local gaps = (count - 1) * gallery_gap
@@ -243,7 +282,7 @@ local function gallery_options(group, aspects, textwidth)
 				inline = true,
 				conceal = false,
 				keep_lines = true,
-				at = { row, column, group[#group].row + group[#group].blank },
+				at = { row, column, limit },
 				max_width = widths[at],
 				max_height = height,
 			}
@@ -252,7 +291,7 @@ local function gallery_options(group, aspects, textwidth)
 		row = row + height + 1
 	end
 
-	return options, row - 2 - group[1].row
+	return options, row - 2 - top
 end
 
 local function on_update(buf)
@@ -287,33 +326,44 @@ function render(buf)
 
 	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
 
-	for _, group in ipairs(group_links(find_links(buf))) do
+	for _, whole in ipairs(group_links(find_links(buf))) do
+		local group = whole
+		local first = whole[1]
+		local last = whole[#whole]
+		if #group == 1 and first.broken then
+			goto next_group
+		end
+
 		local keys = {}
 		local aspects = {}
 		for at, link in ipairs(group) do
-			seen[link.path] = (seen[link.path] or 0) + 1
-			keys[at] = link.path .. "#" .. seen[link.path]
-			aspects[at] = aspect(link.path)
+			if link.broken then
+				aspects[at] = missing_aspect
+			else
+				seen[link.path] = (seen[link.path] or 0) + 1
+				keys[at] = link.path .. "#" .. seen[link.path]
+				aspects[at] = aspect(link.path)
+			end
 		end
 
-		local last = group[#group]
-		local gallery = #group > 1
+		local gallery = #whole > 1
 		local options
 		if gallery then
 			local covered
-			options, covered = gallery_options(group, aspects, textwidth)
+			local room = last.row - first.row + last.blank
+			options, covered = gallery_options(group, aspects, textwidth, first.row, last.row + last.blank)
 			if not options then
 				waiting = true
-			elseif not grow and covered + 1 > #group - 1 + last.blank then
-				grow = { after = last.row + last.blank, count = covered + 1 - (#group - 1 + last.blank) }
+			elseif not grow and covered + 1 > room then
+				grow = { after = last.row + last.blank, count = covered + 1 - room }
 			end
 		else
 			options = { single_options(group[1], textwidth) }
 		end
 
-		if group[1].alone then
-			local id = area_at[group[1].row - 1]
-			id = vim.api.nvim_buf_set_extmark(buf, area_namespace, group[1].row - 1, 0, {
+		if first.alone then
+			local id = area_at[first.row - 1]
+			id = vim.api.nvim_buf_set_extmark(buf, area_namespace, first.row - 1, 0, {
 				id = id,
 				end_row = last.row - 1 + last.blank,
 				end_col = 0,
@@ -321,10 +371,16 @@ function render(buf)
 			current[id] = true
 		end
 
-		local in_reach = last.row + last.blank >= first_row and group[1].row <= last_row
+		local in_reach = last.row + last.blank >= first_row and first.row <= last_row
 		for at, link in ipairs(group) do
 			if gallery then
 				vim.api.nvim_buf_set_extmark(buf, namespace, link.row - 1, link.first - 1, { end_col = link.last, conceal = "" })
+			end
+			if link.broken then
+				if options then
+					draw_missing(buf, link, options[at])
+				end
+				goto next_link
 			end
 
 			local placement = old[keys[at]]
@@ -350,7 +406,11 @@ function render(buf)
 				new[keys[at]] = placement
 				old[keys[at]] = nil
 			end
+
+			::next_link::
 		end
+
+		::next_group::
 	end
 
 	for _, placement in pairs(old) do
