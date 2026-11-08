@@ -249,6 +249,28 @@ function M:render_grid(loc)
     img[#img + 1] = table.concat(line)
   end
 
+  -- at = { row, col, last } draws the image over the lines starting at that 1-based row, from that
+  -- column, wherever its link stands, and no lower than the row last when it is given.
+  if self.opts.at then
+    local extmarks = {} ---@type snacks.image.Extmark[]
+    for i, l in ipairs(img) do
+      local row = self.opts.at[1] + i - 2
+      if row >= vim.api.nvim_buf_line_count(self.buf) or (self.opts.at[3] and row > self.opts.at[3] - 1) then
+        break
+      end
+      extmarks[#extmarks + 1] = {
+        row = row,
+        col = 0,
+        virt_text_pos = "overlay",
+        virt_text = { { l, hl } },
+        virt_text_hide = false,
+        virt_text_win_col = self.opts.at[2] + M.indent_width(self.buf, row),
+      }
+    end
+    self:_render(extmarks)
+    return
+  end
+
   local range = self.opts.range or { loc[1], loc[2], loc[1], loc[2] }
   local lines = vim.api.nvim_buf_get_lines(self.buf, range[1] - 1, range[3], false)
   local text_width = 0
@@ -256,6 +278,10 @@ function M:render_grid(loc)
     text_width = math.max(text_width, vim.api.nvim_strwidth(line))
   end
   local offset = range[2] + M.indent_width(self.buf, range[1] - 1)
+  -- An image narrower than center_width columns stands in the middle of them.
+  if self.opts.center_width then
+    offset = math.max(offset, math.floor((self.opts.center_width - loc.width) / 2))
+  end
   local has_after = lines[#lines]:sub(range[4] + 1):find("%S") ~= nil
   local has_before = lines[1]:sub(1, range[2]):find("%S") ~= nil
   local conceal = self.opts.conceal and "" or nil
@@ -322,7 +348,8 @@ function M:render_grid(loc)
       end
       -- conceal remaining lines if any
       local last = extmarks[#extmarks]
-      if last and #img == 0 and (last.row < range[3] - 1) and vim.fn.has("nvim-0.11.4") == 1 then
+      -- keep_lines leaves the lines past the image on screen.
+      if last and #img == 0 and (last.row < range[3] - 1) and not self.opts.keep_lines and vim.fn.has("nvim-0.11.4") == 1 then
         extmarks[#extmarks + 1] = {
           row = last.row + 1,
           end_row = range[3] - 1,
