@@ -93,6 +93,21 @@ function M:on_send()
   end
 end
 
+-- A png file is used without being converted, so one that does not start with the PNG
+-- signature, such as a download that failed, cannot be shown.
+---@param file string
+local function broken_png(file)
+  if not file:lower():match("%.png$") then
+    return false
+  end
+  local fd = io.open(file, "rb")
+  local header = fd and fd:read(8)
+  if fd then
+    fd:close()
+  end
+  return header ~= "\137PNG\r\n\26\n"
+end
+
 function M:failed()
   if self._convert and not self._convert:done() then
     return false
@@ -100,14 +115,14 @@ function M:failed()
   if self._convert and self._convert:error() then
     return true
   end
-  return self.file and vim.fn.filereadable(self.file) == 0
+  return self.file and (vim.fn.filereadable(self.file) == 0 or broken_png(self.file))
 end
 
 function M:ready()
   if self._convert and not self._convert:done() then
     return false
   end
-  return self.file and vim.fn.filereadable(self.file) == 1
+  return self.file and vim.fn.filereadable(self.file) == 1 and not broken_png(self.file)
 end
 
 function M:run()
