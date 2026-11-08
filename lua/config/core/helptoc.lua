@@ -32,9 +32,23 @@ local SECTION_INDENT = 6
 -- as a heading.
 local NUMBERED_HEADING = "^(%d+)%.(%d*)%s+(.-)%s+%*(%S+)%*%s*~?%s*$"
 
+-- How many lines at the end of the buffer are searched for a "prefix=" setting.
+local PREFIX_SETTING_LINES = 3
+
 -- What every heading tag in the file starts with. Many logs share one tags file, so a section
--- called SUMMARY in two of them needs the two tags to differ.
+-- called SUMMARY in two of them needs the two tags to differ. A "prefix=name" in the last lines of
+-- the file sets it, and a vim modeline of the set form ignores what follows its closing colon, so
+-- "vim: set ft=help: prefix=name" works. Without one it is the name of the file.
 function M.tag_prefix(buf)
+	buf = buf or 0
+	local count = vim.api.nvim_buf_line_count(buf)
+	local from = math.max(0, count - PREFIX_SETTING_LINES)
+	for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, from, count, false)) do
+		local prefix = line:match("prefix%s*=%s*([^%s:]+)")
+		if prefix then
+			return prefix
+		end
+	end
 	return M.file_tag(buf)
 end
 
@@ -408,6 +422,26 @@ function M.update_buffer(buf, opts)
 	end
 	if #headings == 0 then
 		return nil
+	end
+
+	-- A heading tag that does not start with the prefix of the file is written again from the
+	-- prefix and the heading text, so changing the prefix moves every heading over to it.
+	local prefix = M.tag_prefix(buf)
+	local written = {}
+	for _, heading in ipairs(headings) do
+		if prefix and heading.numbered and heading.tag:sub(1, #prefix + 1) ~= prefix .. "-" then
+			local tag = M.unique_tag(buf, M.heading_tag(prefix, heading.text), heading.row)
+			local base = tag
+			local number = 2
+			while written[tag] do
+				tag = base .. "-" .. number
+				number = number + 1
+			end
+			heading.tag = tag
+		end
+		if heading.tag then
+			written[heading.tag] = true
+		end
 	end
 
 	-- The contents carries the name of the file as its tag, which makes it the place a link to the
