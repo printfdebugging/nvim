@@ -143,3 +143,19 @@ vim.api.nvim_create_autocmd("BufWritePre", {
 		end
 	end,
 })
+
+vim.api.nvim_create_autocmd({ "BufWinEnter", "BufWritePost", "TextChanged", "TextChangedI" }, {
+	group = help_toc_group,
+	callback = function(args)
+		if vim.bo[args.buf].filetype ~= "help" then
+			return
+		end
+		-- Typing changes only the line under the cursor, so that line alone is drawn again.
+		if args.event == "TextChangedI" then
+			local row = vim.api.nvim_win_get_cursor(0)[1]
+			require("config.core.helptoc").draw_leaders(args.buf, row, row)
+			return
+		end
+		require("config.core.helptoc").draw_leaders(args.buf)
+	end,
+})

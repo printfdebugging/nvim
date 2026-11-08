@@ -251,6 +251,43 @@ function M.headings(buf)
 	return headings
 end
 
+-- A numbered line, a heading or a line of the contents, split into the number and text, the spaces
+-- after them, and the tag or link that ends the line.
+local NUMBERED_LINE = "^(%s*%d+%.%d*%s+.-)(%s+)([*|]%S+[*|])%s*~?%s*$"
+
+local LEADER_NAMESPACE = vim.api.nvim_create_namespace("helptoc_leaders")
+
+-- Draw a row of dots over the spaces between the text of each numbered line and its tag or link,
+-- leaving one space on each side. The dots are drawn over the spaces and the file keeps the spaces.
+-- The optional one based first and last rows limit the drawing to those lines.
+function M.draw_leaders(buf, first, last)
+	buf = buf or 0
+	first = first or 1
+	last = last or vim.api.nvim_buf_line_count(buf)
+	vim.api.nvim_buf_clear_namespace(buf, LEADER_NAMESPACE, first - 1, last)
+	local ok, parser = pcall(vim.treesitter.get_parser, buf, "vimdoc")
+	if ok and parser then
+		parser:parse()
+	end
+	for offset, line in ipairs(vim.api.nvim_buf_get_lines(buf, first - 1, last, false)) do
+		local row = first + offset - 1
+		local left, gap = line:match(NUMBERED_LINE)
+		if left and #gap >= 3 then
+			local node = ok and parser and vim.treesitter.get_node({ bufnr = buf, pos = { row - 1, 0 } })
+			while node and node:type() ~= "codeblock" do
+				node = node:parent()
+			end
+			if not node then
+				vim.api.nvim_buf_set_extmark(buf, LEADER_NAMESPACE, row - 1, #left + 1, {
+					virt_text = { { string.rep(".", #gap - 2), "Whitespace" } },
+					virt_text_pos = "overlay",
+					hl_mode = "combine",
+				})
+			end
+		end
+	end
+end
+
 -- Give each heading its number, 1. 2. 3. for the first level and 2.1 2.2 for the second level
 -- under the second of those. A second level heading above the first of the first level is counted
 -- with the first level. Returns the count of first level headings, and of second level headings
