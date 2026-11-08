@@ -467,24 +467,31 @@ function M.update_buffer(buf, opts)
 		end
 	end
 
+	-- The contents is the first line of the file, so the blank lines above it are taken out.
+	local blank = 0
+	while lines[blank + 1] and lines[blank + 1]:match("^%s*$") do
+		blank = blank + 1
+	end
+
 	if region then
-		if #block == region.last - region.first + 1 and same_lines(block, lines, region.first) then
+		local first = region.first
+		if blank == region.first - 1 then
+			first = 1
+		end
+		if first == region.first and #block == region.last - region.first + 1 and same_lines(block, lines, first) then
 			return nil
 		end
-		vim.api.nvim_buf_set_lines(buf, region.first - 1, region.last, false, block)
-		return region.first
+		vim.api.nvim_buf_set_lines(buf, first - 1, region.last, false, block)
+		return first
 	end
 
 	if not opts.create then
 		return nil
 	end
 
-	-- A new block goes in above the first heading, which leaves the name of the file and anything
-	-- else the file opens with where they are.
-	local at = headings[1].top - 1
 	table.insert(block, "")
-	vim.api.nvim_buf_set_lines(buf, at, at, false, block)
-	return at + 1
+	vim.api.nvim_buf_set_lines(buf, 0, blank, false, block)
+	return 1
 end
 
 return M
