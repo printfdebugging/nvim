@@ -195,6 +195,13 @@ local function tag_text(node, buf)
 	return (vim.treesitter.get_node_text(tag, buf):match("^%*(.*)%*$"))
 end
 
+-- Whether the line is the one a contents opens on, whatever else it carries: a tag of its own, and
+-- a tilde at the end of it.
+local function is_contents_line(line)
+	local title = line:gsub("%s*~%s*$", ""):gsub("%*%S+%*", "")
+	return vim.trim(title) == M.CONTENTS_TITLE
+end
+
 -- Every heading in the buffer in the order it appears, as a list of tables holding the one based
 -- row of the heading text, the row the whole heading starts on, which is the rule of a dated entry,
 -- the level, the heading text with the tag taken off, and the tag when the line carries one.
@@ -234,13 +241,6 @@ function M.headings(buf)
 		end
 	end
 	return headings
-end
-
--- Whether the line is the one a contents opens on, whatever else it carries: a tag of its own, and
--- a tilde at the end of it.
-local function is_contents_line(line)
-	local title = line:gsub("%s*~%s*$", ""):gsub("%*%S+%*", "")
-	return vim.trim(title) == M.CONTENTS_TITLE
 end
 
 -- Where the contents block starts and ends, or nothing when the file has none. The block opens on
