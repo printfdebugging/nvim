@@ -33,6 +33,21 @@ local placed = {}
 
 local render
 
+-- A PNG file is read without being converted, so one that does not start with the PNG signature,
+-- such as a download that failed, is left as a link.
+local function readable(path, extension)
+	if extension:lower() ~= "png" then
+		return true
+	end
+
+	local file = io.open(path, "rb")
+	local header = file and file:read(8)
+	if file then
+		file:close()
+	end
+	return header == "\137PNG\r\n\26\n"
+end
+
 local function find_links(buf)
 	local found = {}
 	local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
@@ -49,7 +64,7 @@ local function find_links(buf)
 			local name = inner:match("^(%S+)")
 			local extension = name and name:match("%.(%w+)$")
 			local path = extension and formats[extension:lower()] and vim.fs.joinpath(dir, "assets", name)
-			if path and vim.uv.fs_stat(path) then
+			if path and vim.uv.fs_stat(path) and readable(path, extension) then
 				local alone = (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$") ~= nil
 				local blank = 0
 				while alone and lines[row + blank + 1] and lines[row + blank + 1]:match("^%s*$") do
