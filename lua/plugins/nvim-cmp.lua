@@ -33,6 +33,8 @@ return {
 
 		local cmp = require("cmp")
 		local luasnip = require("luasnip")
+		cmp.register_source("help_assets", require("config.core.helpassets").new())
+
 		cmp.setup({
 			completion = {
 				autocomplete = false,
@@ -99,6 +101,7 @@ return {
 				},
 			},
 			sources = cmp.config.sources({
+				{ name = "help_assets" },
 				{ name = "nvim_lsp" },
 				{ name = "luasnip" }, -- For luasnip users.
 				{ name = "path" },
