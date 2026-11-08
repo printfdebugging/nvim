@@ -240,6 +240,26 @@ function M.headings(buf)
 	return headings
 end
 
+-- Give each heading its number, 1. 2. 3. for the first level and 2.1 2.2 for the second level
+-- under the second of those. A second level heading above the first of the first level is counted
+-- with the first level. Returns the count of first level headings, and of second level headings
+-- under the last of them.
+local function number_headings(headings)
+	local entries = 0
+	local sections = 0
+	for _, heading in ipairs(headings) do
+		if heading.level == 1 or entries == 0 then
+			entries = entries + 1
+			sections = 0
+			heading.number = entries .. "."
+		else
+			sections = sections + 1
+			heading.number = entries .. "." .. sections
+		end
+	end
+	return entries, sections
+end
+
 -- Where the contents block starts and ends, or nothing when the file has none. The block opens on
 -- the CONTENTS line and runs to the last of the numbered lines under it, so the blank line that
 -- follows it and everything past that stay where they are. A numbered line is what is looked for
@@ -274,25 +294,16 @@ end
 function M.contents(prefix, headings)
 	local contents_tag = prefix and (prefix .. "-" .. M.CONTENTS_TITLE:lower()) or nil
 	local block = { M.contents_line(contents_tag), "" }
-	local entries = 0
-	local sections = 0
+	number_headings(headings)
 	for _, heading in ipairs(headings) do
+		local indent = heading.number:sub(-1) == "." and ENTRY_INDENT or SECTION_INDENT
+		local text = heading.text
 		if heading.level == 1 then
-			entries = entries + 1
-			sections = 0
 			-- A dated entry opens with the name of whoever wrote it, which every entry of a log
 			-- repeats, so the contents lists the date on its own.
-			local text = heading.text:gsub("^@%S+%s+", "")
-			table.insert(block, contents_entry(ENTRY_INDENT, entries .. ".", text, heading.tag))
-		elseif entries == 0 then
-			-- A section above the first entry stands on its own and is counted with the entries.
-			entries = entries + 1
-			table.insert(block, contents_entry(ENTRY_INDENT, entries .. ".", heading.text, heading.tag))
-		else
-			sections = sections + 1
-			local number = entries .. "." .. sections
-			table.insert(block, contents_entry(SECTION_INDENT, number, heading.text, heading.tag))
+			text = text:gsub("^@%S+%s+", "")
 		end
+		table.insert(block, contents_entry(indent, heading.number, text, heading.tag))
 	end
 	return block
 end
