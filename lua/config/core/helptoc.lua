@@ -213,13 +213,16 @@ function M.headings(buf)
 				local tag = tag_text(head, buf) or tag_text(node, buf)
 				local text = vim.treesitter.get_node_text(head, buf):gsub("%*%S+%*", "")
 				text = vim.trim(text:gsub("%s+", " "))
-				table.insert(headings, {
-					row = row,
-					top = ({ node:range() })[1] + 1,
-					level = SECTION_LEVEL[node:type()] or 1,
-					text = text,
-					tag = tag,
-				})
+				-- A rule with a blank line under it parses as a heading with no text.
+				if text ~= "" then
+					table.insert(headings, {
+						row = row,
+						top = ({ node:range() })[1] + 1,
+						level = SECTION_LEVEL[node:type()] or 1,
+						text = text,
+						tag = tag,
+					})
+				end
 			end
 		end
 	end
@@ -284,9 +287,10 @@ function M.next_number(buf, row, level)
 end
 
 -- Where the contents block starts and ends, or nothing when the file has none. The block opens on
--- the CONTENTS line and runs to the last of the numbered lines under it, so the blank line that
--- follows it and everything past that stay where they are. A numbered line is what is looked for
--- rather than a particular indent, so a block written when the indent was wider is still found.
+-- the CONTENTS line and runs to the last of the numbered lines under it, or to the rule under those,
+-- so the blank line that follows it and everything past that stay where they are. A numbered line
+-- is what is looked for rather than a particular indent, so a block written when the indent was
+-- wider is still found.
 local function contents_region(lines)
 	for row, line in ipairs(lines) do
 		if is_contents_line(line) then
@@ -301,6 +305,9 @@ local function contents_region(lines)
 				elseif under:match("^%s+%d+%.") then
 					last = scan
 					scan = scan + 1
+				elseif under:match("^%-+%s*$") then
+					last = scan
+					break
 				else
 					break
 				end
@@ -327,6 +334,8 @@ function M.contents(contents_tag, headings)
 		end
 		table.insert(block, contents_entry(indent, heading.number, text, heading.tag))
 	end
+	table.insert(block, "")
+	table.insert(block, string.rep("-", M.text_width()))
 	return block
 end
 
