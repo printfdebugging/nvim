@@ -173,15 +173,6 @@ return {
 			cmd = { "clangd", "-j=1" },
 		})
 
-		vim.lsp.config("vimdoc_ls", {
-			cmd = { "vimdoc-language-server" },
-			filetypes = { "help" },
-			root_markers = { "doc", ".git" },
-			workspace_required = false,
-		})
-
-		vim.lsp.enable("vimdoc_ls")
-
 		require("lspconfig")["lua_ls"].setup({
 			capabilities = capabilities,
 			settings = {
