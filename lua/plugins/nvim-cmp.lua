@@ -59,11 +59,7 @@ return {
 				["<C-e>"] = cmp.mapping.abort(),
 				["<Tab>"] = cmp.mapping(function(fallback)
 					if cmp.visible() then
-						if #cmp.get_entries() == 1 then
-							cmp.confirm({ select = true })
-						else
-							cmp.select_next_item()
-						end
+						cmp.confirm({ select = true })
 					elseif luasnip.expandable() then
 						luasnip.expand()
 					elseif has_words_before() then
