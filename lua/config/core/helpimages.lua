@@ -118,22 +118,102 @@ local function rows_in_reach(buf)
 	return first, last
 end
 
--- The width of an image over its height, counted in cells, once it has been read. Reading it
--- places nothing on screen.
+-- The pixel size of each image: a table once known, "measuring" while magick reads it, false where
+-- it cannot be read. A PNG carries its size in its header.
+local sizes = {}
+
+local function size_of(path)
+	if sizes[path] == nil and path:lower():match("%.png$") then
+		sizes[path] = Snacks.image.util.dim(path)
+	elseif sizes[path] == nil then
+		sizes[path] = "measuring"
+		vim.system({ "magick", "identify", "-format", "%w %h", path .. "[0]" }, {}, function(result)
+			local width, height = (result.stdout or ""):match("^(%d+) (%d+)")
+			vim.schedule(function()
+				sizes[path] = width and { width = tonumber(width), height = tonumber(height) } or false
+			end)
+		end)
+	end
+
+	return sizes[path]
+end
+
+-- The width of an image over its height, counted in cells, once its size is known. The image is
+-- not sent to the terminal for this.
 local function aspect(path)
-	local image = Snacks.image.image.new(path)
+	local size = size_of(path)
 	-- An image that cannot be read takes a square, so the gallery does not wait for it.
-	if image:failed() then
+	if size == false then
 		return 1
 	end
-	if not image:ready() then
+	if size == "measuring" then
 		return nil
 	end
 
-	-- The converted file is a PNG, whose size sits in its header.
-	local size = image.info and image.info.size or Snacks.image.util.dim(image.file)
 	local cell = Snacks.image.terminal.size()
 	return (size.width / cell.cell_width) / (size.height / cell.cell_height)
+end
+
+-- An image larger than the cells it is drawn in is drawn from a copy of the original scaled down to
+-- their pixels, so the terminal decodes and keeps no more pixels than it shows. The copies stay
+-- between sessions.
+local scaled_dir = vim.fs.joinpath(vim.fn.stdpath("cache"), "help-images")
+local scaling = {}
+local scale_queue = {}
+local scale_jobs = 0
+local max_scale_jobs = 3
+
+local function start_scaling()
+	while scale_jobs < max_scale_jobs and #scale_queue > 0 do
+		local job = table.remove(scale_queue, 1)
+		scale_jobs = scale_jobs + 1
+		local partial = job.target .. ".part"
+		-- The copy is marked 96 dots per inch, so it is drawn at its pixel size times the
+		-- terminal scale, which is never smaller than the cells it was scaled for.
+		vim.system({ "magick", job.file .. "[0]", "-limit", "thread", "1", "-resize", job.size .. ">", "-units", "PixelsPerInch", "-density", "96", "png:" .. partial }, {}, function(result)
+			if result.code == 0 then
+				vim.uv.fs_rename(partial, job.target)
+			else
+				vim.uv.fs_unlink(partial)
+			end
+			vim.schedule(function()
+				scaling[job.target] = nil
+				scale_jobs = scale_jobs - 1
+				start_scaling()
+			end)
+		end)
+	end
+end
+
+-- Returns the file to draw an image from in the cells the options allow, or nothing while it is
+-- being measured or scaled.
+local function scaled(path, options)
+	local size = size_of(path)
+	if size == "measuring" then
+		return nil
+	end
+
+	local cell = Snacks.image.terminal.size()
+	local width = options.max_width * cell.cell_width
+	local height = (options.max_height or Snacks.image.config.doc.max_height) * cell.cell_height
+	if size == false or (size.width <= width and size.height <= height) then
+		return path
+	end
+
+	local stat = assert(vim.uv.fs_stat(path))
+	local name = ("%s-%dx%d.png"):format(vim.fn.sha256(path .. stat.mtime.sec .. stat.size):sub(1, 16), width, height)
+	local target = vim.fs.joinpath(scaled_dir, name)
+	if vim.uv.fs_stat(target) then
+		return target
+	end
+
+	if not scaling[target] then
+		scaling[target] = true
+		vim.fn.mkdir(scaled_dir, "p")
+		table.insert(scale_queue, { file = path, size = width .. "x" .. height, target = target })
+		start_scaling()
+	end
+	return nil
 end
 
 -- After an undo the buffer is left as it is, so the undone change can still be redone.
@@ -384,16 +464,25 @@ function render(buf)
 			end
 
 			local placement = old[keys[at]]
-			if in_reach and options then
+			local source = in_reach and options and scaled(link.path, options[at])
+			if in_reach and options and not source then
+				-- An image stays as it was drawn until the copy for its new size is ready.
+				waiting = true
+				if placement then
+					new[keys[at]] = placement
+					old[keys[at]] = nil
+				end
+			elseif source then
 				local opts = Snacks.config.merge({}, Snacks.image.config.doc, options[at], { on_update = on_update(buf) })
 				-- The terminal keeps the image it scaled for a placement, so a new size takes a new
 				-- placement.
-				if placement and (placement.options.max_width ~= options[at].max_width or placement.options.max_height ~= options[at].max_height) then
+				if placement and (placement.source ~= source or placement.options.max_width ~= options[at].max_width or placement.options.max_height ~= options[at].max_height) then
 					placement:close()
 					placement = nil
 				end
 				if not placement then
-					placement = Snacks.image.placement.new(buf, link.path, opts)
+					placement = Snacks.image.placement.new(buf, source, opts)
+					placement.source = source
 				elseif placement.stale or not vim.deep_equal(placement.options, options[at]) then
 					placement.opts = opts
 					placement._state = nil
