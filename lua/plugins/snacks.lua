@@ -26,6 +26,10 @@ return {
 			supported = true,
 			placeholders = true,
 		})
+		-- An image is opened by an autocommand whose pattern is case-sensitive, so photo.JPG needs
+		-- an uppercase format of its own.
+		local formats = require("snacks").config.get("image", { formats = {} }).formats
+		opts.image.formats = vim.list_extend(vim.deepcopy(formats), vim.tbl_map(string.upper, formats))
 		require("snacks").setup(opts)
 		require("config.core.helpimages").setup()
 	end,
