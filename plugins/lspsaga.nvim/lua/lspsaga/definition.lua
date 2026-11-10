@@ -46,6 +46,7 @@ local function in_def_wins(list, bufnr)
 end
 
 function def:close_all()
+  local origin_win = self.origin_win
   vim.opt.eventignore:append('WinClosed')
   local function recursive(tbl)
     local node = tbl[#tbl]
@@ -61,6 +62,9 @@ function def:close_all()
     end
   end
   recursive(self.list)
+  if origin_win and api.nvim_win_is_valid(origin_win) then
+    api.nvim_set_current_win(origin_win)
+  end
   clean_ctx()
   vim.opt.eventignore:remove('WinClosed')
   api.nvim_del_augroup_by_name('SagaPeekdefinition')
@@ -192,6 +196,10 @@ function def:clean_event()
       table.remove(self.list, index)
       if prev then
         api.nvim_set_current_win(prev.winid)
+      elseif self.origin_win and api.nvim_win_is_valid(self.origin_win) then
+        -- The previous window of the first float is a nested float that is already closed, and
+        -- closing a float with no valid previous window moves the cursor to the first window.
+        api.nvim_set_current_win(self.origin_win)
       end
 
       if api.nvim_buf_is_loaded(bufnr) then
@@ -220,6 +228,7 @@ function def:definition_request(method, handler_T, args)
 
   if not self.list then
     self.list = {}
+    self.origin_win = api.nvim_get_current_win()
     self:clean_event()
   end
 
