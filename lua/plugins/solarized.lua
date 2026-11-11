@@ -903,9 +903,10 @@ return {
       highlight DiagnosticHint  guifg=#2aa198
       highlight DiagnosticOk    guifg=#859900
 
-      highlight GitSignsAdd    guifg=#859900
-      highlight GitSignsChange guifg=#b58900
-      highlight GitSignsDelete guifg=#dc322f
+      highlight GitSignsAdd       guifg=#859900
+      highlight GitSignsChange    guifg=#b58900
+      highlight GitSignsUntracked guifg=#a4b2d4
+      highlight GitSignsDelete    guifg=#dc322f
       highlight GitSignsAddCul          guibg=#073642 guifg=#859900
       highlight GitSignsChangeCul       guibg=#073642 guifg=#b58900
       highlight GitSignsDeleteCul       guibg=#073642 guifg=#dc322f
