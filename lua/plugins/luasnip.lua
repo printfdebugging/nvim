@@ -68,6 +68,14 @@ date: <>
 		-- the widths and builds the lines these snippets write.
 		local helptoc = require("config.core.helptoc")
 
+		-- The user name over the output of date, both starting on the column that puts the end of
+		-- the date at the textwidth.
+		local function signature()
+			local date = vim.trim(vim.fn.system({ "date" }))
+			local indent = string.rep(" ", math.max(0, helptoc.text_width() - #date))
+			return { indent .. "@" .. vim.uv.os_get_passwd().username, indent .. date }
+		end
+
 		-- What follows the text of a heading as it is typed: the spaces and the tag that end the line
 		-- at the textwidth. The tag is worked out again on every keystroke.
 		local function heading_tail(number, text)
@@ -100,6 +108,7 @@ date: <>
 		end
 
 		ls.add_snippets("help", {
+			s("sign", f(signature)),
 			s("heading", heading(1)),
 			s("subheading", heading(2)),
 
