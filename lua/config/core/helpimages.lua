@@ -465,6 +465,11 @@ function render(buf)
 
 			local placement = old[keys[at]]
 			local source = in_reach and options and scaled(link.path, options[at])
+			-- An image out of reach keeps its placement while its size stays the same, so it is
+			-- already drawn when it comes back into view.
+			if not in_reach and options and placement and placement.options.max_width == options[at].max_width and placement.options.max_height == options[at].max_height then
+				source = placement.source
+			end
 			if in_reach and options and not source then
 				-- An image stays as it was drawn until the copy for its new size is ready.
 				waiting = true
