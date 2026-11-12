@@ -568,7 +568,7 @@ function M.setup()
 						placement.stale = true
 					end
 				end
-				timer:start(150, 0, vim.schedule_wrap(function()
+				timer:start(5, 0, vim.schedule_wrap(function()
 					render(event.buf)
 				end))
 			end
