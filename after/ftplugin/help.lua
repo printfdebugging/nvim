@@ -1,5 +1,5 @@
 -- The same width man pages are wrapped to, through MANWIDTH in the shell profile.
-vim.bo.textwidth = 75
+vim.bo.textwidth = 85
 
 local options = {
 	tabstop = 3,
