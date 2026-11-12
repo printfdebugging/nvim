@@ -1,7 +1,8 @@
 -- Wraps the paragraphs of a help file again at its textwidth. A paragraph is a run of prose lines at
 -- one indent, or a list item and the lines indented under its text. The contents, literal blocks,
 -- headings, rules, lines that hold only links or tags, and lines laid out in columns stay as they
--- are. A link with fields, such as |file.c line=70|, moves to the next line whole.
+-- are, and a signature moves to the right margin. A link with fields, such as |file.c line=70|,
+-- moves to the next line whole.
 
 local M = {}
 
@@ -127,6 +128,28 @@ function M.reflow(buf)
 	while row <= #lines do
 		if not prose[row] then
 			row = row + 1
+		elseif lines[row]:find("^%s*@%S+%s*$") then
+			-- A signature is a name on a line of its own and the lines under it. Each line is kept
+			-- whole, and the block moves so its longest line ends on the right margin.
+			local last = row
+			while prose[last + 1] do
+				last = last + 1
+			end
+
+			local longest = 0
+			for at = row, last do
+				longest = math.max(longest, display_width(vim.trim(lines[at])))
+			end
+
+			local indent = string.rep(" ", math.max(0, width - longest))
+			local moved = {}
+			for at = row, last do
+				table.insert(moved, indent .. vim.trim(lines[at]))
+			end
+			if not vim.deep_equal(moved, { unpack(lines, row, last) }) then
+				table.insert(changes, { first = row, last = last, lines = moved })
+			end
+			row = last + 1
 		else
 			local marker = list_marker(lines[row])
 			local first_prefix = marker or lines[row]:match("^%s*")
