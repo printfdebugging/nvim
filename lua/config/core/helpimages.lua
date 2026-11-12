@@ -642,6 +642,19 @@ function M.setup()
 		end,
 	})
 
+	vim.api.nvim_create_autocmd("OptionSet", {
+		pattern = "textwidth",
+		group = group,
+		callback = function()
+			local buf = vim.api.nvim_get_current_buf()
+			if attached[buf] then
+				timer:start(5, 0, vim.schedule_wrap(function()
+					render(buf)
+				end))
+			end
+		end,
+	})
+
 	vim.api.nvim_create_autocmd("BufWipeout", {
 		group = group,
 		callback = function(event)

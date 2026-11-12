@@ -133,6 +133,16 @@ vim.api.nvim_create_user_command("HelpToc", function()
 	end
 end, {})
 
+vim.api.nvim_create_autocmd("BufWritePre", {
+	pattern = { "*.txt" },
+	group = vim.api.nvim_create_augroup("HelpReflow", { clear = true }),
+	callback = function(args)
+		if vim.bo[args.buf].filetype == "help" then
+			require("config.core.helpreflow").reflow(args.buf)
+		end
+	end,
+})
+
 local help_toc_group = vim.api.nvim_create_augroup("HelpToc", { clear = true })
 vim.api.nvim_create_autocmd("BufWritePre", {
 	pattern = { "*.txt" },

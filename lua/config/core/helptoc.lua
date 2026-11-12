@@ -346,7 +346,7 @@ end
 -- so the blank line that follows it and everything past that stay where they are. A numbered line
 -- is what is looked for rather than a particular indent, so a block written when the indent was
 -- wider is still found.
-local function contents_region(lines)
+function M.contents_region(lines)
 	for row, line in ipairs(lines) do
 		if is_contents_line(line) then
 			local last = row
@@ -411,7 +411,7 @@ function M.update_buffer(buf, opts)
 	buf = buf or 0
 	opts = opts or {}
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-	local region = contents_region(lines)
+	local region = M.contents_region(lines)
 
 	local headings = {}
 	for _, heading in ipairs(M.headings(buf)) do

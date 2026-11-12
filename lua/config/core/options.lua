@@ -40,7 +40,6 @@ local options = {
 	showtabline = 0,
 	concealcursor = "ncv",
 	laststatus = 3,
-	formatprg = "par w78",
 	splitkeep = "screen",
 	swapfile = false,
 	equalalways = true,
