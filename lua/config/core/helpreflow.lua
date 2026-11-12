@@ -130,7 +130,15 @@ function M.reflow(buf)
 		else
 			local marker = list_marker(lines[row])
 			local first_prefix = marker or lines[row]:match("^%s*")
+			-- A paragraph may indent its first line alone, by one tabstop of spaces, so the lines under
+			-- it follow the second line, or the left edge when there is no second line.
 			local rest_prefix = marker and string.rep(" ", display_width(marker)) or first_prefix
+			if first_prefix == string.rep(" ", vim.bo[buf].tabstop) then
+				rest_prefix = ""
+			end
+			if not marker and not opens[row] and prose[row + 1] and not list_marker(lines[row + 1]) then
+				rest_prefix = lines[row + 1]:match("^%s*")
+			end
 
 			local last = row
 			while not opens[last] and prose[last + 1] and not list_marker(lines[last + 1]) and lines[last + 1]:match("^%s*") == rest_prefix do
