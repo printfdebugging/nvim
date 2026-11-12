@@ -27,9 +27,18 @@ local namespace = vim.api.nvim_create_namespace("help_images")
 -- Each image alone on its line, or each gallery, has a mark from its first link to its last blank
 -- line, which moves with the text. A mark is found again by the line it starts on.
 local area_namespace = vim.api.nvim_create_namespace("help_image_areas")
+-- Each placement has a mark on its link, which moves with the text the same way the image does.
+local anchor_namespace = vim.api.nvim_create_namespace("help_image_anchors")
 
 -- The placements drawn in each buffer, keyed by the image and how many times it was linked before.
 local placed = {}
+
+-- The rows changed in each buffer since its last pass, counted from zero, with the last row past
+-- the end of the change.
+local changed = {}
+local attached = {}
+-- The textwidth and cell size each buffer was last laid out for.
+local laid_out_for = {}
 
 local render
 
@@ -249,11 +258,6 @@ local function add_blank_lines(buf, after, count)
 	-- The lines join the undo step of the edit that made them needed.
 	pcall(vim.cmd.undojoin)
 	vim.api.nvim_buf_set_lines(buf, after, after, false, blank)
-
-	-- The new lines split the lines an image was drawn over, so every image is drawn again.
-	for _, placement in pairs(placed[buf] or {}) do
-		placement.stale = true
-	end
 	render(buf)
 end
 
@@ -399,6 +403,29 @@ local function on_update(buf)
 	end
 end
 
+-- Whether two sets of options draw an image the same way, wherever it stands.
+local function same_shape(a, b)
+	for key, value in pairs(a) do
+		if key ~= "pos" and key ~= "range" and key ~= "at" and not vim.deep_equal(value, b[key]) then
+			return false
+		end
+	end
+	for key in pairs(b) do
+		if a[key] == nil then
+			return false
+		end
+	end
+
+	return (a.at and a.at[2]) == (b.at and b.at[2])
+end
+
+local function close(buf, placement)
+	if placement.anchor then
+		pcall(vim.api.nvim_buf_del_extmark, buf, anchor_namespace, placement.anchor)
+	end
+	placement:close()
+end
+
 -- A placement is kept from one pass to the next for as long as its image stays in the file, and is
 -- only moved when its link moves, so editing the text around an image leaves it on screen.
 function render(buf)
@@ -406,10 +433,18 @@ function render(buf)
 		return
 	end
 
+	local edit = changed[buf]
+	changed[buf] = nil
 	local old = placed[buf] or {}
 	local new = {}
 	local seen = {}
 	local textwidth = vim.bo[buf].textwidth > 0 and vim.bo[buf].textwidth or 78
+	-- With no edit since the last pass and the same textwidth and cell size, every image is laid out
+	-- the way it already is.
+	local cell = Snacks.image.terminal.size()
+	local layout = ("%d:%dx%d"):format(textwidth, cell.cell_width, cell.cell_height)
+	local unchanged = edit == nil and laid_out_for[buf] == layout
+	laid_out_for[buf] = layout
 	local first_row, last_row = rows_in_reach(buf)
 	local grow = nil
 	local waiting = false
@@ -467,6 +502,10 @@ function render(buf)
 		end
 
 		local in_reach = last.row + last.blank >= first_row and first.row <= last_row
+		-- An edit on the lines an image stands on, or on the line above or below them, can change
+		-- how it is drawn. An image away from the edit has only moved with the text, and so have its
+		-- marks.
+		local touched = edit ~= nil and edit.first <= last.row + last.blank and edit.last > first.row - 2
 		for at, link in ipairs(group) do
 			if gallery then
 				vim.api.nvim_buf_set_extmark(buf, namespace, link.row - 1, link.first - 1, { end_col = link.last, conceal = "" })
@@ -493,22 +532,31 @@ function render(buf)
 					old[keys[at]] = nil
 				end
 			elseif source then
-				local opts = Snacks.config.merge({}, Snacks.image.config.doc, options[at], { on_update = on_update(buf) })
 				-- The terminal keeps the image it scaled for a placement, so a new size takes a new
 				-- placement.
 				if placement and (placement.source ~= source or placement.options.max_width ~= options[at].max_width or placement.options.max_height ~= options[at].max_height) then
-					placement:close()
+					close(buf, placement)
 					placement = nil
 				end
-				if not placement then
-					placement = Snacks.image.placement.new(buf, source, opts)
-					placement.source = source
-				elseif placement.stale or not vim.deep_equal(placement.options, options[at]) then
-					placement.opts = opts
-					placement._state = nil
-					placement:update()
+				local moved_with_text = unchanged
+				if placement and not unchanged then
+					local anchor = vim.api.nvim_buf_get_extmark_by_id(buf, anchor_namespace, placement.anchor, {})
+					moved_with_text = anchor[1] == link.row - 1 and anchor[2] == link.first - 1 and same_shape(placement.options, options[at])
 				end
-				placement.stale = false
+				if not placement or touched or not moved_with_text then
+					local opts = Snacks.config.merge({}, Snacks.image.config.doc, options[at], { on_update = on_update(buf) })
+					if not placement then
+						placement = Snacks.image.placement.new(buf, source, opts)
+						placement.source = source
+					else
+						placement.opts = opts
+						placement._state = nil
+						placement:update()
+					end
+					placement.anchor = vim.api.nvim_buf_set_extmark(buf, anchor_namespace, link.row - 1, link.first - 1, { id = placement.anchor })
+				else
+					placement.opts.pos, placement.opts.range, placement.opts.at = options[at].pos, options[at].range, options[at].at
+				end
 				placement.link = link
 				placement.options = options[at]
 				placement.gallery = gallery
@@ -523,7 +571,7 @@ function render(buf)
 	end
 
 	for _, placement in pairs(old) do
-		placement:close()
+		close(buf, placement)
 	end
 
 	placed[buf] = new
@@ -562,11 +610,30 @@ function M.setup()
 		group = group,
 		callback = function(event)
 			if vim.bo[event.buf].filetype == "help" then
-				-- An edit moves the lines an image was drawn over, so every image is drawn again.
-				if event.event ~= "WinScrolled" and event.event ~= "BufWinEnter" then
-					for _, placement in pairs(placed[event.buf] or {}) do
-						placement.stale = true
-					end
+				if not attached[event.buf] then
+					attached[event.buf] = true
+					vim.api.nvim_buf_attach(event.buf, false, {
+						on_lines = function(_, buf, _, first, old_last, new_last)
+							local edit = changed[buf]
+							if edit then
+								-- The rows of an earlier change below this one move with the lines
+								-- it added or removed.
+								local shift = new_last - old_last
+								edit.first = edit.first >= old_last and edit.first + shift or edit.first
+								edit.last = edit.last >= old_last and edit.last + shift or edit.last
+								edit.first = math.min(edit.first, first)
+								edit.last = math.max(edit.last, new_last)
+							else
+								changed[buf] = { first = first, last = new_last }
+							end
+						end,
+						on_reload = function(_, buf)
+							changed[buf] = { first = 0, last = math.huge }
+						end,
+						on_detach = function(_, buf)
+							attached[buf] = nil
+						end,
+					})
 				end
 				timer:start(5, 0, vim.schedule_wrap(function()
 					render(event.buf)
@@ -579,6 +646,8 @@ function M.setup()
 		group = group,
 		callback = function(event)
 			placed[event.buf] = nil
+			changed[event.buf] = nil
+			laid_out_for[event.buf] = nil
 		end,
 	})
 end
