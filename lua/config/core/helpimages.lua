@@ -35,10 +35,19 @@ local render
 
 -- A PNG file is read without being converted, so one that does not start with the PNG signature,
 -- such as a download that failed, is left as a link. In a gallery it is drawn as an empty box
--- that holds its place and carries its name.
-local function readable(path, extension)
+-- that holds its place and carries its name. The answer for each file is kept until its time or
+-- size on disk changes.
+local png_checks = {}
+
+local function readable(path, extension, stat)
 	if extension:lower() ~= "png" then
 		return true
+	end
+
+	local stamp = ("%d.%d:%d"):format(stat.mtime.sec, stat.mtime.nsec, stat.size)
+	local check = png_checks[path]
+	if check and check.stamp == stamp then
+		return check.readable
 	end
 
 	local file = io.open(path, "rb")
@@ -46,13 +55,16 @@ local function readable(path, extension)
 	if file then
 		file:close()
 	end
-	return header == "\137PNG\r\n\26\n"
+	png_checks[path] = { stamp = stamp, readable = header == "\137PNG\r\n\26\n" }
+	return png_checks[path].readable
 end
 
 local function find_links(buf)
 	local found = {}
 	local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	-- Each file is looked up once in a pass, however many links name it.
+	local stats = {}
 	for row, line in ipairs(lines) do
 		local from = 1
 		while true do
@@ -65,7 +77,10 @@ local function find_links(buf)
 			local name = inner:match("^(%S+)")
 			local extension = name and name:match("%.(%w+)$")
 			local path = extension and formats[extension:lower()] and vim.fs.joinpath(dir, "assets", name)
-			if path and vim.uv.fs_stat(path) then
+			if path and stats[path] == nil then
+				stats[path] = vim.uv.fs_stat(path) or false
+			end
+			if path and stats[path] then
 				local alone = (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$") ~= nil
 				local blank = 0
 				while alone and lines[row + blank + 1] and lines[row + blank + 1]:match("^%s*$") do
@@ -78,7 +93,7 @@ local function find_links(buf)
 					first = first,
 					last = last,
 					path = path,
-					broken = not readable(path, extension),
+					broken = not readable(path, extension, stats[path]),
 					width = tonumber(inner:match("width=(%d+)")),
 					height = tonumber(inner:match("height=(%d+)")),
 				})
