@@ -944,6 +944,12 @@ return {
       highlight NeogitDiffContextCursor    guibg=#00000000
       highlight NeogitDiffAddCursor        guibg=#17271b guifg=NONE
       highlight NeogitDiffDeleteCursor     guibg=#2e1a1a guifg=NONE
+      highlight NeogitCommitViewHeader     guibg=NONE    guifg=#a4b2d4 gui=bold
+      highlight NeogitCommitViewName       guifg=#c4bb98 gui=bold
+      highlight NeogitCommitViewEmail      guifg=#7d858e gui=NONE
+      highlight NeogitCommitViewTitle      guifg=#d2a8ff gui=bold
+      highlight NeogitCommitViewDate       guifg=#6e757d gui=bold
+      highlight NeogitCommitViewSignature  guifg=#859900
 
       " --- markup ------------------------------------------------------------
       highlight @markup.raw       guifg=#859900
