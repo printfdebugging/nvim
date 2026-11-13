@@ -29,21 +29,88 @@ local function commit_header_arg(info)
   end
 end
 
+local function Person(name, email)
+  return {
+    text.highlight("NeogitCommitViewName")(name or ""),
+    text(" "),
+    text.highlight("NeogitCommitViewEmail")("<" .. (email or "") .. ">"),
+  }
+end
+
 function M.CommitHeader(info)
   return col {
     text.line_hl("NeogitCommitViewHeader")("Commit " .. info.commit_arg),
     commit_header_arg(info),
     row {
-      text.highlight("NeogitSubtleText")("Author:     "),
-      text((info.author_name or "") .. " <" .. (info.author_email or "") .. ">"),
+      text.highlight("NeogitCommitViewLabel")("Author:     "),
+      unpack(Person(info.author_name, info.author_email)),
     },
-    row { text.highlight("NeogitSubtleText")("AuthorDate: "), text(info.author_date) },
     row {
-      text.highlight("NeogitSubtleText")("Committer:  "),
-      text((info.committer_name or "") .. " <" .. (info.committer_email or "") .. ">"),
+      text.highlight("NeogitCommitViewLabel")("AuthorDate: "),
+      text.highlight("NeogitCommitViewDate")(info.author_date),
     },
-    row { text.highlight("NeogitSubtleText")("CommitDate: "), text(info.committer_date) },
+    row {
+      text.highlight("NeogitCommitViewLabel")("Committer:  "),
+      unpack(Person(info.committer_name, info.committer_email)),
+    },
+    row {
+      text.highlight("NeogitCommitViewLabel")("CommitDate: "),
+      text.highlight("NeogitCommitViewDate")(info.committer_date),
+    },
   }
+end
+
+local function trailer_parts(line)
+  return line:match("^([%w-]+)(:%s+)(.+)$")
+end
+
+-- Git counts the last paragraph of the message as trailers only when every line in it is a
+-- "Key: value" pair, and the title line is never one of them.
+local function first_trailer_line(description)
+  local first = #description + 1
+  for i = #description, 2, -1 do
+    if description[i] == "" then
+      break
+    end
+    if not trailer_parts(description[i]) then
+      return #description + 1
+    end
+    first = i
+  end
+
+  if first <= #description and description[first - 1] ~= "" then
+    return #description + 1
+  end
+
+  return first
+end
+
+local function TrailerLine(line)
+  local key, separator, value = trailer_parts(line)
+  local name, email = value:match("^(.-)%s*<([^>]+)>$")
+  local value_parts = name and Person(name, email) or { text.highlight("NeogitCommitViewTrailerValue")(value) }
+
+  return row {
+    text.highlight("NeogitCommitViewTrailerKey")(key),
+    text.highlight("NeogitCommitViewLabel")(separator),
+    unpack(value_parts),
+  }
+end
+
+function M.Description(description)
+  local trailers_start = first_trailer_line(description)
+  local lines = {}
+  for i, line in ipairs(description) do
+    if i == 1 then
+      table.insert(lines, text.highlight("NeogitCommitViewTitle")(line))
+    elseif i >= trailers_start then
+      table.insert(lines, TrailerLine(line))
+    else
+      table.insert(lines, text.highlight("NeogitCommitViewDescription")(line))
+    end
+  end
+
+  return col(lines, { tag = "Description" })
 end
 
 function M.SignatureBlock(signature_block)
@@ -51,7 +118,10 @@ function M.SignatureBlock(signature_block)
     return text("")
   end
 
-  return col(util.merge(map(signature_block, text), { text("") }), { tag = "Signature" })
+  return col(
+    util.merge(map(signature_block, text.highlight("NeogitCommitViewSignature")), { text("") }),
+    { tag = "Signature" }
+  )
 end
 
 function M.CommitView(info, overview, signature_block, item_filter)
@@ -72,7 +142,7 @@ function M.CommitView(info, overview, signature_block, item_filter)
   return {
     M.CommitHeader(info),
     text(""),
-    col(map(info.description, text), { highlight = "NeogitCommitViewDescription", tag = "Description" }),
+    M.Description(info.description),
     text(""),
     M.SignatureBlock(signature_block),
     text(overview.summary),
