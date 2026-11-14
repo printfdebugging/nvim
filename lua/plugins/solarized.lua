@@ -957,7 +957,7 @@ return {
       highlight @markup.italic    gui=italic guifg=NONE
       highlight @markup.strong    gui=bold guifg=#93a1a1
       highlight @markup.link      gui=underline guifg=#268bd2
-      highlight @label            gui=underline guifg=#6c71c4
+      highlight @label            gui=NONE guifg=#6c71c4
       highlight @string.underlined gui=underline
 
       highlight @tasklist.green  guifg=#859900
