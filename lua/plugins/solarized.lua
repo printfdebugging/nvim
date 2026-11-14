@@ -666,7 +666,7 @@ return {
 						preprocessor = { fg = code.keyword, style = {} },
 						modules = { fg = code.text, style = {} },
 						builtin_modules = { fg = code.text, style = {} },
-						labels = { fg = code.text, style = {} },
+						labels = { fg = code.string, style = { "bold" } },
 						tags = { fg = code.text, style = {} },
 						specials = { fg = code.text, style = {} },
 						unknown = { fg = code.text, style = {} },
