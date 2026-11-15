@@ -419,6 +419,28 @@ function M.followWikiLinkOrGotoDefinition()
 	M.gotoDefinition()
 end
 
+-- Where a new page for a link goes: under the numbered heading above the cursor, and under its main
+-- heading too when that is a subheading, so "6.1 Racket" below "6. Sports" gives sports/racket.
+local function newPageDirectory()
+	local helptoc = require("config.core.helptoc")
+	local prefix = (helptoc.tag_prefix(0) or "") .. "-"
+	local directories = {}
+	local level = math.huge
+	for _, heading in ipairs(vim.fn.reverse(helptoc.headings(0))) do
+		if heading.numbered and heading.row < vim.fn.line(".") and heading.level < level then
+			local name = vim.startswith(heading.tag, prefix) and heading.tag:sub(#prefix + 1) or heading.tag
+			table.insert(directories, 1, name)
+			level = heading.level
+		end
+	end
+
+	if #directories == 0 then
+		return "."
+	end
+
+	return vim.fs.joinpath(vim.fn.expand("%:p:h"), unpack(directories))
+end
+
 function M.followWikiLink()
 	-- The bars are what a link looks like, and the word under the cursor stands in when the cursor
 	-- is not inside a pair of them.
@@ -462,8 +484,7 @@ function M.followWikiLink()
 		return
 	end
 
-	local separator = package.config:sub(1, 1)
-	local page = path .. separator .. "index.txt"
+	local page = vim.fs.joinpath(newPageDirectory(), path, "index.txt")
 
 	if vim.fn.filereadable(page) == 0 then
 		local dir = vim.fn.fnamemodify(page, ":h")
