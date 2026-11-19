@@ -718,9 +718,12 @@ return {
 
 		vim.cmd.colorscheme("catppuccin")
 
+		local augroup = vim.api.nvim_create_augroup("Solarized", { clear = true })
+
 		-- clangd tags every macro the same way. A macro name followed straight by "(" takes
 		-- arguments, so it is painted as a function.
 		vim.api.nvim_create_autocmd("LspTokenUpdate", {
+			group = augroup,
 			callback = function(args)
 				local token = args.data.token
 				if token.type ~= "macro" then
@@ -747,6 +750,7 @@ return {
 
 		local inactive_groups = {}
 		vim.api.nvim_create_autocmd("ColorScheme", {
+			group = augroup,
 			callback = function()
 				inactive_groups = {}
 			end,
@@ -782,6 +786,7 @@ return {
 		end
 
 		vim.api.nvim_create_autocmd("LspTokenUpdate", {
+			group = augroup,
 			callback = function(args)
 				local token = args.data.token
 				local client = vim.lsp.get_client_by_id(args.data.client_id)

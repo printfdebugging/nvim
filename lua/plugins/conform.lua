@@ -28,6 +28,7 @@ return {
 			},
 		})
 		vim.api.nvim_create_autocmd("BufWritePre", {
+			group = vim.api.nvim_create_augroup("FormatOnSave", { clear = true }),
 			pattern = "*",
 			callback = function(args)
 				local current_file_path = vim.fn.expand("%:p")
