@@ -890,11 +890,17 @@ return {
 				st.highlight_token(token, args.buf, id, inactive_group("Normal", "c"), { priority = 127 })
 
 				local parser = vim.treesitter.get_parser(args.buf, nil, { error = false })
-				local tree = parser and parser:parse({ token.line, token.line + 1 })[1]
-				local query = tree and vim.treesitter.query.get(parser:lang(), "highlights")
-				if not query then
+				if not parser then
 					return
 				end
+
+				local trees = parser:parse({ token.line, token.line + 1 })
+				local tree = trees and trees[1]
+				local query = vim.treesitter.query.get(parser:lang(), "highlights")
+				if not tree or not query then
+					return
+				end
+
 				for capture_id, node in query:iter_captures(tree:root(), args.buf, token.line, token.line + 1) do
 					local start_row, start_col, end_row, end_col = node:range()
 					local first = start_row < token.line and token.start_col or math.max(start_col, token.start_col)
