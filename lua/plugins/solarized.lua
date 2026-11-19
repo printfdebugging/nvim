@@ -7,44 +7,89 @@ local mono = "#839496" -- base0  - all code
 local str = "#93a1a1" -- base1  - strings (bold)
 local dim = "#586e75" -- base01 - comments (italic)
 
+local base00 = "#657b83"
 local base02 = "#073642"
 local base03 = "#002b36"
 
 -- Code token colours, the same values as the Dark 2026 overrides in the VS Code settings.
+-- stylua: ignore
 local code = {
-	text = "#b8bcc0",
-	operator = "#a0a6ad",
-	bracket = "#8b929a",
-	string = "#7d858e",
-	comment = "#6e757d",
-	keyword = "#ee8585",
-	func = "#d2a8ff",
-	type = "#4EC9B0",
-	constant = "#79c0ff",
-	field = "#c4bb98",
+	text      = "#b8bcc0",
+	operator  = "#a0a6ad",
+	bracket   = "#8b929a",
+	string    = "#7d858e",
+	comment   = "#6e757d",
+	keyword   = "#ee8585",
+	func      = "#d2a8ff",
+	type      = "#4EC9B0",
+	constant  = "#79c0ff",
+	field     = "#c4bb98",
 	parameter = "#a4b2d4",
 }
 
+-- stylua: ignore
 local sol = {
-	yellow = "#b58900",
-	orange = "#cb4b16",
-	red = "#dc322f",
+	yellow  = "#b58900",
+	orange  = "#cb4b16",
+	red     = "#dc322f",
 	magenta = "#d33682",
-	violet = "#6c71c4",
-	blue = "#268bd2",
-	cyan = "#2aa198",
-	green = "#859900",
+	violet  = "#6c71c4",
+	blue    = "#268bd2",
+	cyan    = "#2aa198",
+	green   = "#859900",
+}
+
+-- Editor chrome: line numbers, selections, borders and the neogit diff.
+-- stylua: ignore
+local ui = {
+	line_number         = "#858889",
+	line_number_current = "#bbbebf",
+	cursor_line         = "#242526",
+	selection           = "#2d3a47",
+	search              = "#005a6f",
+	match               = "#004454",
+	border              = "#2c3036",
+	float_border        = "#14505f",
+	panel               = "#191a1b",
+	diff_add            = "#17271b",
+	diff_add_inline     = "#1c3821",
+	diff_delete         = "#2e1a1a",
+	diff_delete_inline  = "#452120",
 }
 
 -- Markdown colours, the values the 2026 Dark theme in VS Code gives the markdown scopes. Headings
 -- keep the Solarized blue, which is calmer than the theme's light blue.
+-- stylua: ignore
 local markup = {
-	heading = sol.blue,
-	emphasis = "#c9d1d9",
+	heading     = sol.blue,
+	emphasis    = "#c9d1d9",
 	inline_code = "#79c0ff",
-	link = "#a5d6ff",
-	quote = "#7ee787",
-	rule = "#79c0ff",
+	link        = "#a5d6ff",
+	quote       = "#7ee787",
+	rule        = "#79c0ff",
+}
+
+-- Solarized ANSI set for :terminal. Note the bright slots are base tones, not brighter hues --
+-- that's canonical Solarized. If tools that use bright colours (ls, fd, test runners) end up
+-- looking washed out, swap in the hues in the comments and the greys go back to being hues.
+-- stylua: ignore
+local term = {
+	[0]  = base02,      -- black
+	[1]  = sol.red,     -- red
+	[2]  = sol.green,   -- green
+	[3]  = sol.yellow,  -- yellow
+	[4]  = sol.blue,    -- blue
+	[5]  = sol.magenta, -- magenta
+	[6]  = sol.cyan,    -- cyan
+	[7]  = mono,        -- white
+	[8]  = dim,         -- bright black
+	[9]  = sol.orange,  -- bright red
+	[10] = sol.green,   -- bright green, or "#93d900"
+	[11] = base00,      -- bright yellow, or "#e0a800"
+	[12] = mono,        -- bright blue, or "#4aa3e0"
+	[13] = sol.violet,  -- bright magenta
+	[14] = str,         -- bright cyan
+	[15] = mono,        -- bright white, or "#fdf6e3"
 }
 
 return {
@@ -624,73 +669,120 @@ return {
 						"RenderMarkdownCode",
 					}
 
+					-- The fallbacks for a language with no markup group of its own.
+					pool.markup_raw = {
+						"@markup.raw",
+					}
+
+					pool.markup_raw_block = {
+						"@markup.raw.block",
+					}
+
+					pool.markup_italic = {
+						"@markup.italic",
+					}
+
+					pool.markup_strong = {
+						"@markup.strong",
+					}
+
+					pool.markup_link = {
+						"@markup.link",
+					}
+
+					pool.string_underlined = {
+						"@string.underlined",
+					}
+
+					pool.tasklist_green = {
+						"@tasklist.green",
+					}
+
+					pool.tasklist_yellow = {
+						"@tasklist.yellow",
+					}
+
+					pool.tasklist_red = {
+						"@tasklist.red",
+					}
+
 					-- One line per pool, and this is the line to edit. style takes
 					-- any of "bold", "italic", "underline", "undercurl",
 					-- "strikethrough" and "reverse"; an empty table is upright text
 					-- at normal weight. The builtin pools that sit flat here are one
 					-- word away from slanting, the way builtin_types already does.
+					-- stylua: ignore
 					local look = {
-						keywords = { fg = code.keyword, style = {} },
-						modifiers = { fg = code.keyword, style = { "italic" } },
-						functions = { fg = code.func, style = {} },
-						builtin_functions = { fg = code.func, style = {} },
-						macros = { fg = code.constant, style = {} },
-						variables = { fg = code.text, style = {} },
-						builtin_variables = { fg = code.text, style = { "italic" } },
-						variable_scopes = { style = {} },
-						parameters = { fg = code.parameter, style = {} },
-						builtin_parameters = { fg = code.parameter, style = {} },
-						mutable_arguments = { style = {} },
-						members = { fg = code.field, style = {} },
-						member_declarations = { fg = code.text, style = {} },
-						attributes = { fg = code.text, style = {} },
-						builtin_attributes = { fg = code.text, style = {} },
-						constants = { fg = code.constant, style = {} },
-						builtin_constants = { fg = code.constant, style = {} },
-						numbers = { fg = code.constant, style = {} },
-						booleans = { fg = code.constant, style = {} },
-						characters = { fg = code.string, style = {} },
-						types = { fg = code.type, style = {} },
-						builtin_types = { fg = code.type, style = { "italic" } },
-						library_names = { style = {} },
-						deprecated = { style = {} },
-						errors = { fg = code.text, style = {} },
-						deduced_types = { fg = code.type, style = { "italic" } },
-						mutable_bindings = { style = {} },
-						async_names = { style = {} },
-						control_flow = { style = {} },
-						unsafe_code = { style = {} },
-						operators = { fg = code.operator, style = {} },
-						brackets = { fg = code.bracket, style = {} },
-						punctuation = { fg = code.operator, style = {} },
-						preprocessor = { fg = code.keyword, style = {} },
-						modules = { fg = code.text, style = {} },
-						builtin_modules = { fg = code.text, style = {} },
-						labels = { fg = code.string, style = { "bold" } },
-						tags = { fg = code.text, style = {} },
-						specials = { fg = code.text, style = {} },
-						unknown = { fg = code.text, style = {} },
-						comments = { fg = code.comment, style = { "italic" } },
-						comment_docs = { fg = code.comment, style = { "italic" } },
-						comment_notes = { fg = code.comment, style = { "bold", "italic" } },
-						strings = { fg = code.string, style = {} },
-						string_escapes = { fg = code.constant, style = {} },
-						string_urls = { fg = sol.blue, style = { "underline" } },
-						markup_headings = { fg = markup.heading, style = { "bold" } },
-						markup_heading_lines = { fg = markup.heading, bg = "NONE", style = { "bold" } },
-						markup_links = { fg = sol.blue, style = { "bold", "underline" } },
-						markup_link_labels = { fg = markup.link, style = {} },
-						markdown_links = { fg = code.text, style = {} },
-						help_links = { fg = markup.link, style = { "underline" } },
-						markup_link_urls = { fg = code.text, style = { "underline" } },
-						markdown_italic = { fg = markup.emphasis, style = { "italic" } },
-						markdown_strong = { fg = markup.emphasis, style = { "bold" } },
-						markdown_strikethrough = { fg = code.text, style = { "strikethrough" } },
-						markup_inline_code = { fg = markup.inline_code, style = {} },
-						markup_code_blocks = { fg = code.text, style = {} },
-						markdown_quotes = { fg = markup.quote, style = {} },
-						markdown_rules = { fg = markup.rule, style = { "bold" } },
-						markup_code = { bg = base02 },
+						keywords               = { fg = code.keyword,                    style = {} },
+						modifiers              = { fg = code.keyword,                    style = { "italic" } },
+						functions              = { fg = code.func,                       style = {} },
+						builtin_functions      = { fg = code.func,                       style = {} },
+						macros                 = { fg = code.constant,                   style = {} },
+						variables              = { fg = code.text,                       style = {} },
+						builtin_variables      = { fg = code.text,                       style = { "italic" } },
+						variable_scopes        = {                                       style = {} },
+						parameters             = { fg = code.parameter,                  style = {} },
+						builtin_parameters     = { fg = code.parameter,                  style = {} },
+						mutable_arguments      = {                                       style = {} },
+						members                = { fg = code.field,                      style = {} },
+						member_declarations    = { fg = code.text,                       style = {} },
+						attributes             = { fg = code.text,                       style = {} },
+						builtin_attributes     = { fg = code.text,                       style = {} },
+						constants              = { fg = code.constant,                   style = {} },
+						builtin_constants      = { fg = code.constant,                   style = {} },
+						numbers                = { fg = code.constant,                   style = {} },
+						booleans               = { fg = code.constant,                   style = {} },
+						characters             = { fg = code.string,                     style = {} },
+						types                  = { fg = code.type,                       style = {} },
+						builtin_types          = { fg = code.type,                       style = { "italic" } },
+						library_names          = {                                       style = {} },
+						deprecated             = {                                       style = {} },
+						errors                 = { fg = code.text,                       style = {} },
+						deduced_types          = { fg = code.type,                       style = { "italic" } },
+						mutable_bindings       = {                                       style = {} },
+						async_names            = {                                       style = {} },
+						control_flow           = {                                       style = {} },
+						unsafe_code            = {                                       style = {} },
+						operators              = { fg = code.operator,                   style = {} },
+						brackets               = { fg = code.bracket,                    style = {} },
+						punctuation            = { fg = code.operator,                   style = {} },
+						preprocessor           = { fg = code.keyword,                    style = {} },
+						modules                = { fg = code.text,                       style = {} },
+						builtin_modules        = { fg = code.text,                       style = {} },
+						labels                 = { fg = code.string,                     style = { "bold" } },
+						tags                   = { fg = code.text,                       style = {} },
+						specials               = { fg = code.text,                       style = {} },
+						unknown                = { fg = code.text,                       style = {} },
+						comments               = { fg = code.comment,                    style = { "italic" } },
+						comment_docs           = { fg = code.comment,                    style = { "italic" } },
+						comment_notes          = { fg = code.comment,                    style = { "bold", "italic" } },
+						strings                = { fg = code.string,                     style = {} },
+						string_escapes         = { fg = code.constant,                   style = {} },
+						string_urls            = { fg = sol.blue,                        style = { "underline" } },
+						markup_headings        = { fg = markup.heading,                  style = { "bold" } },
+						markup_heading_lines   = { fg = markup.heading,     bg = "NONE", style = { "bold" } },
+						markup_links           = { fg = sol.blue,                        style = { "bold", "underline" } },
+						markup_link_labels     = { fg = markup.link,                     style = {} },
+						markdown_links         = { fg = code.text,                       style = {} },
+						help_links             = { fg = markup.link,                     style = { "underline" } },
+						markup_link_urls       = { fg = code.text,                       style = { "underline" } },
+						markdown_italic        = { fg = markup.emphasis,                 style = { "italic" } },
+						markdown_strong        = { fg = markup.emphasis,                 style = { "bold" } },
+						markdown_strikethrough = { fg = code.text,                       style = { "strikethrough" } },
+						markup_inline_code     = { fg = markup.inline_code,              style = {} },
+						markup_code_blocks     = { fg = code.text,                       style = {} },
+						markdown_quotes        = { fg = markup.quote,                    style = {} },
+						markdown_rules         = { fg = markup.rule,                     style = { "bold" } },
+						markup_code            = {                          bg = base02 },
+						markup_raw             = { fg = sol.green,                       style = {} },
+						markup_raw_block       = { fg = str,                             style = {} },
+						markup_italic          = { fg = "NONE",                          style = { "italic" } },
+						markup_strong          = { fg = str,                             style = { "bold" } },
+						markup_link            = { fg = sol.blue,                        style = { "underline" } },
+						string_underlined      = {                                       style = { "underline" } },
+						tasklist_green         = { fg = sol.green,                       style = {} },
+						tasklist_yellow        = { fg = sol.yellow,                      style = {} },
+						tasklist_red           = { fg = sol.orange,                      style = {} },
 					}
 
 					for name, groups in pairs(pool) do
@@ -816,158 +908,144 @@ return {
 			end,
 		})
 
-		-- Solarized ANSI set for :terminal. Note the bright slots are base
-		-- tones, not brighter hues -- that's canonical Solarized. See the
-		-- alternative block below if you'd rather bright stayed colourful.
-		local term = {
-			[0] = "#073642", -- black         base02
-			[1] = "#dc322f", -- red
-			[2] = "#859900", -- green
-			[3] = "#b58900", -- yellow
-			[4] = "#268bd2", -- blue
-			[5] = "#d33682", -- magenta
-			[6] = "#2aa198", -- cyan
-			[7] = "#839496", -- white         base0
-			[8] = "#586e75", -- br black      base01
-			[9] = "#cb4b16", -- br red        orange
-			[10] = "#859900", -- br green
-			[11] = "#657b83", -- br yellow     base00
-			[12] = "#839496", -- br blue       base0
-			[13] = "#6c71c4", -- br magenta    violet
-			[14] = "#93a1a1", -- br cyan       base1
-			[15] = "#839496", -- br white      base0
-		}
 		for i = 0, 15 do
 			vim.g["terminal_color_" .. i] = term[i]
 		end
 
-		-- If tools that use bright colours (ls, fd, test runners) end up looking
-		-- washed out, swap these four in and the greys go back to being hues:
-		-- vim.g.terminal_color_10 = "#93d900"
-		-- vim.g.terminal_color_11 = "#e0a800"
-		-- vim.g.terminal_color_12 = "#4aa3e0"
-		-- vim.g.terminal_color_15 = "#fdf6e3"
+		-- Each line here works like :highlight: the colours it names replace the ones the group has,
+		-- and a style list replaces all its styles. "NONE" clears a colour.
+		-- stylua: ignore
+		local highlights = {
+			-- chrome
+			LineNr                     = { fg = ui.line_number },
+			LineNrAbove                = { fg = ui.line_number },
+			LineNrBelow                = { fg = ui.line_number },
+			CursorLine                 = {                              bg = ui.cursor_line },
+			CursorLineNr               = { fg = ui.line_number_current, bg = ui.cursor_line,        style = {} },
+			CursorLineSign             = { link = "CursorLine" },
 
-		vim.cmd([[
-      " --- chrome -------------------------------------------------------------
-      highlight LineNr        guifg=#858889
-      highlight LineNrAbove   guifg=#858889
-      highlight LineNrBelow   guifg=#858889
-      highlight CursorLine    guibg=#242526
-      highlight CursorLineNr  guibg=#242526 guifg=#bbbebf gui=NONE
-      highlight! link CursorLineSign CursorLine
+			-- CursorLine and Visual were the same colour in the VS Code theme, which made selections
+			-- invisible on the current line. Split here.
+			Visual                     = { fg = "NONE",                 bg = ui.selection,          style = {} },
 
-      " CursorLine and Visual were the same colour in the VS Code theme, which
-      " made selections invisible on the current line. Split here.
-      highlight Visual        guibg=#2d3a47 guifg=NONE gui=NONE
+			Search                     = { fg = str,                    bg = ui.search },
+			IncSearch                  = { fg = base03,                 bg = sol.yellow,            style = { "bold" } },
+			CurSearch                  = { fg = base03,                 bg = sol.orange,            style = { "bold" } },
 
-      highlight Search        guibg=#005a6f guifg=#93a1a1
-      highlight IncSearch     guibg=#b58900 guifg=#002b36 gui=bold
-      highlight CurSearch     guibg=#cb4b16 guifg=#002b36 gui=bold
+			-- Brackets are the same grey as everything else now, so the match needs a cue of its own.
+			-- Swap the bg for style = { "underline" } if this is too loud.
+			MatchParen                 = { fg = str,                    bg = ui.match,              style = { "bold" } },
 
-      " Brackets are the same grey as everything else now, so the match needs a
-      " cue of its own. Swap the bg for gui=underline if this is too loud.
-      highlight MatchParen    guibg=#004454 guifg=#93a1a1 gui=bold
+			TabLineSel                 = { fg = base03,                 bg = sol.cyan,              style = { "bold" } },
+			TabLineFill                = {                              bg = "NONE" },
+			TabLine                    = { fg = dim,                    bg = "NONE" },
 
-      highlight TabLineSel    guifg=#002b36 guibg=#2aa198 gui=bold
-      highlight TabLineFill   guibg=#00000000
-      highlight TabLine       guibg=#00000000 guifg=#586e75
+			QuickFixLine               = {                              bg = base02,                style = { "bold" } },
 
-      highlight QuickFixLine  guibg=#073642 gui=bold
+			-- Dimmer than the theme's #93a1a180, which competed with comment text.
+			Whitespace                 = { fg = base02 },
+			NonText                    = { fg = base02 },
+			IblIndent                  = { fg = ui.border },
+			IblScope                   = { fg = ui.border },
+			MiniIndentscopeSymbol      = { fg = ui.border },
+			WinSeparator               = { fg = ui.border,              bg = "NONE" },
+			EndOfBuffer                = { fg = ui.border },
 
-      " Dimmer than the theme's #93a1a180, which competed with comment text.
-      highlight Whitespace    guifg=#073642
-      highlight NonText       guifg=#073642
-      highlight IblIndent     guifg=#2c3036
-      highlight IblScope      guifg=#2c3036
-      highlight MiniIndentscopeSymbol guifg=#2c3036
-      highlight WinSeparator  guifg=#2c3036 guibg=NONE
-      highlight EndOfBuffer   guifg=#2c3036
-      highlight FloatBorder   guibg=#00000000 guifg=#2c3036
+			-- floats stay transparent
+			NormalFloat                = {                              bg = "NONE" },
+			FloatFooter                = {                              bg = "NONE" },
+			FloatTitle                 = {                              bg = "NONE" },
+			FloatBorder                = { fg = ui.float_border,        bg = "NONE" },
+			TelescopeSelection         = {                              bg = "NONE",                style = { "bold" } },
+			TelescopeSelectionCaret    = { fg = sol.cyan,               bg = "NONE" },
+			TelescopeMatching          = { fg = sol.yellow,                                         style = { "bold" } },
+			TelescopeBorder            = { fg = ui.border,              bg = "NONE" },
+			TelescopePromptBorder      = { fg = ui.border,              bg = "NONE" },
+			TelescopeResultsBorder     = { fg = ui.border,              bg = "NONE" },
+			TelescopePreviewBorder     = { fg = ui.border,              bg = "NONE" },
+			NvimTreeWinSeparator       = { fg = ui.border,              bg = "NONE" },
+			NvimTreeEndOfBuffer        = { fg = ui.border },
+			RenderMarkdownCodeInline   = {                              bg = "NONE" },
 
-      " --- floats stay transparent -------------------------------------------
-      highlight NormalFloat   guibg=#00000000
-      highlight FloatFooter   guibg=#00000000
-      highlight FloatTitle    guibg=#00000000
-      highlight FloatBorder   guibg=#00000000 guifg=#14505f
-      highlight TelescopeSelection guibg=#00000000 gui=bold
-      highlight TelescopeSelectionCaret guibg=#00000000 guifg=#2aa198
-      highlight TelescopeMatching guifg=#b58900 gui=bold
-      highlight TelescopeBorder        guibg=#00000000 guifg=#2c3036
-      highlight TelescopePromptBorder  guibg=#00000000 guifg=#2c3036
-      highlight TelescopeResultsBorder guibg=#00000000 guifg=#2c3036
-      highlight TelescopePreviewBorder guibg=#00000000 guifg=#2c3036
-      highlight NvimTreeWinSeparator   guibg=NONE guifg=#2c3036
-      highlight NvimTreeEndOfBuffer    guifg=#2c3036
-      highlight RenderMarkdownCodeInline guibg=NONE
+			-- signals: colour lives here, not in the code
+			DiagnosticError            = { fg = sol.red },
+			DiagnosticWarn             = { fg = sol.yellow },
+			DiagnosticInfo             = { fg = sol.blue },
+			DiagnosticHint             = { fg = sol.cyan },
+			DiagnosticOk               = { fg = sol.green },
 
-      " --- signals: colour lives here, not in the code -----------------------
-      highlight DiagnosticError guifg=#dc322f
-      highlight DiagnosticWarn  guifg=#b58900
-      highlight DiagnosticInfo  guifg=#268bd2
-      highlight DiagnosticHint  guifg=#2aa198
-      highlight DiagnosticOk    guifg=#859900
+			GitSignsAdd                = { fg = sol.green },
+			GitSignsChange             = { fg = sol.yellow },
+			GitSignsUntracked          = { fg = code.parameter },
+			GitSignsDelete             = { fg = sol.red },
+			GitSignsAddCul             = { fg = sol.green,              bg = base02 },
+			GitSignsChangeCul          = { fg = sol.yellow,             bg = base02 },
+			GitSignsDeleteCul          = { fg = sol.red,                bg = base02 },
+			GitSignsChangedeleteCul    = { fg = sol.red,                bg = base02 },
+			GitSignsTopdeleteCul       = { fg = sol.red,                bg = base02 },
+			GitSignsUntrackedCul       = { fg = sol.green,              bg = base02 },
 
-      highlight GitSignsAdd       guifg=#859900
-      highlight GitSignsChange    guifg=#b58900
-      highlight GitSignsUntracked guifg=#a4b2d4
-      highlight GitSignsDelete    guifg=#dc322f
-      highlight GitSignsAddCul          guibg=#073642 guifg=#859900
-      highlight GitSignsChangeCul       guibg=#073642 guifg=#b58900
-      highlight GitSignsDeleteCul       guibg=#073642 guifg=#dc322f
-      highlight GitSignsChangedeleteCul guibg=#073642 guifg=#dc322f
-      highlight GitSignsTopdeleteCul    guibg=#073642 guifg=#dc322f
-      highlight GitSignsUntrackedCul    guibg=#073642 guifg=#859900
+			DapBreakpointColor         = { fg = sol.red },
+			DapBreakpointCondition     = { fg = sol.yellow },
+			DapStopped                 = { fg = sol.green },
 
-      highlight DapBreakpointColor     guifg=#dc322f
-      highlight DapBreakpointCondition guifg=#b58900
-      highlight DapStopped             guifg=#859900
+			CmpItemKindIcon            = { fg = sol.blue },
 
-      highlight CmpItemKindIcon guifg=#268bd2
+			-- neogit
+			NeogitDiffContext          = {                              bg = "NONE" },
+			NeogitDiffContextHighlight = {                              bg = "NONE" },
+			NeogitDiffAdd              = { fg = "NONE",                 bg = ui.diff_add },
+			NeogitDiffAddHighlight     = { fg = "NONE",                 bg = ui.diff_add },
+			NeogitDiffAddInline        = {                              bg = ui.diff_add_inline },
+			NeogitDiffDelete           = { fg = "NONE",                 bg = ui.diff_delete },
+			NeogitDiffDeleteHighlight  = { fg = "NONE",                 bg = ui.diff_delete },
+			NeogitDiffDeleteInline     = {                              bg = ui.diff_delete_inline },
+			NeogitDiffHeader           = { fg = code.text,              bg = ui.panel,              style = { "bold" } },
+			NeogitDiffHeaderHighlight  = { fg = code.text,              bg = ui.panel,              style = { "bold" } },
+			NeogitHunkHeader           = { fg = code.operator,          bg = ui.cursor_line,        style = {} },
+			NeogitHunkHeaderHighlight  = { fg = code.text,              bg = ui.border,             style = {} },
+			NeogitHunkHeaderCursor     = { fg = code.text,              bg = ui.border,             style = {} },
+			NeogitSectionHeader        = { fg = code.text,                                          style = { "bold" } },
+			NeogitBranch               = { fg = code.parameter,                                     style = { "bold" } },
+			NeogitBranchHead           = { fg = code.parameter,                                     style = { "bold", "underline" } },
+			NeogitRemote               = { fg = code.field,                                         style = { "bold" } },
+			NeogitGraphAuthor          = { fg = code.operator },
+			NeogitCursorLine           = {                              bg = ui.cursor_line },
+			NeogitActiveItem           = { fg = "NONE",                 bg = "NONE" },
+			NeogitDiffContextCursor    = {                              bg = "NONE" },
+			NeogitDiffAddCursor        = { fg = "NONE",                 bg = ui.diff_add },
+			NeogitDiffDeleteCursor     = { fg = "NONE",                 bg = ui.diff_delete },
+			NeogitCommitViewHeader     = { fg = code.parameter,         bg = "NONE",                style = { "bold" } },
+			NeogitCommitViewName       = { fg = code.field,                                         style = { "bold" } },
+			NeogitCommitViewEmail      = { fg = code.string,                                        style = {} },
+			NeogitCommitViewTitle      = { fg = code.func,                                          style = { "bold" } },
+			NeogitCommitViewDate       = { fg = code.comment,                                       style = { "bold" } },
+			NeogitCommitViewSignature  = { fg = sol.green },
+		}
 
-      " --- neogit ------------------------------------------------------------
-      highlight NeogitDiffContext          guibg=#00000000
-      highlight NeogitDiffContextHighlight guibg=#00000000
-      highlight NeogitDiffAdd              guibg=#17271b guifg=NONE
-      highlight NeogitDiffAddHighlight     guibg=#17271b guifg=NONE
-      highlight NeogitDiffAddInline        guibg=#1c3821
-      highlight NeogitDiffDelete           guibg=#2e1a1a guifg=NONE
-      highlight NeogitDiffDeleteHighlight  guibg=#2e1a1a guifg=NONE
-      highlight NeogitDiffDeleteInline     guibg=#452120
-      highlight NeogitDiffHeader           guibg=#191a1b guifg=#b8bcc0 gui=bold
-      highlight NeogitDiffHeaderHighlight  guibg=#191a1b guifg=#b8bcc0 gui=bold
-      highlight NeogitHunkHeader           guibg=#242526 guifg=#a0a6ad gui=NONE
-      highlight NeogitHunkHeaderHighlight  guibg=#2c3036 guifg=#b8bcc0 gui=NONE
-      highlight NeogitHunkHeaderCursor     guibg=#2c3036 guifg=#b8bcc0 gui=NONE
-      highlight NeogitSectionHeader        guifg=#b8bcc0 gui=bold
-      highlight NeogitBranch               guifg=#a4b2d4 gui=bold
-      highlight NeogitBranchHead           guifg=#a4b2d4 gui=bold,underline
-      highlight NeogitRemote               guifg=#c4bb98 gui=bold
-      highlight NeogitGraphAuthor          guifg=#a0a6ad
-      highlight NeogitCursorLine           guibg=#242526
-      highlight NeogitActiveItem           guibg=#00000000 guifg=#00000000
-      highlight NeogitDiffContextCursor    guibg=#00000000
-      highlight NeogitDiffAddCursor        guibg=#17271b guifg=NONE
-      highlight NeogitDiffDeleteCursor     guibg=#2e1a1a guifg=NONE
-      highlight NeogitCommitViewHeader     guibg=NONE    guifg=#a4b2d4 gui=bold
-      highlight NeogitCommitViewName       guifg=#c4bb98 gui=bold
-      highlight NeogitCommitViewEmail      guifg=#7d858e gui=NONE
-      highlight NeogitCommitViewTitle      guifg=#d2a8ff gui=bold
-      highlight NeogitCommitViewDate       guifg=#6e757d gui=bold
-      highlight NeogitCommitViewSignature  guifg=#859900
+		local styles = { "bold", "italic", "underline", "undercurl", "strikethrough", "reverse" }
 
-      " --- markup ------------------------------------------------------------
-      highlight @markup.raw       guifg=#859900
-      highlight @markup.raw.block guifg=#93a1a1
-      highlight @markup.italic    gui=italic guifg=NONE
-      highlight @markup.strong    gui=bold guifg=#93a1a1
-      highlight @markup.link      gui=underline guifg=#268bd2
-      highlight @label            gui=NONE guifg=#6c71c4
-      highlight @string.underlined gui=underline
+		for group, spec in pairs(highlights) do
+			-- :highlight drops a link and starts the group from nothing, and so does this.
+			---@type table<string, any>
+			local hl = vim.api.nvim_get_hl(0, { name = group })
+			if spec.link or hl.link then
+				hl = { link = spec.link }
+			end
 
-      highlight @tasklist.green  guifg=#859900
-      highlight @tasklist.yellow guifg=#b58900
-      highlight @tasklist.red    guifg=#cb4b16
-    ]])
+			hl.cterm = hl.cterm or {}
+			if spec.style then
+				for _, style in ipairs(styles) do
+					hl[style] = nil
+				end
+				for _, style in ipairs(spec.style) do
+					hl[style] = true
+				end
+			end
+
+			hl.fg = spec.fg or hl.fg
+			hl.bg = spec.bg or hl.bg
+			vim.api.nvim_set_hl(0, group, hl)
+		end
 	end,
 }
