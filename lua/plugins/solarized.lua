@@ -11,20 +11,20 @@ local base00 = "#657b83"
 local base02 = "#073642"
 local base03 = "#002b36"
 
--- Code token colours, the same values as the Dark 2026 overrides in the VS Code settings.
+-- Code token colours, from the Solarized Monochrome Dark theme in VS Code.
 -- stylua: ignore
 local code = {
-	text      = "#b8bcc0",
-	operator  = "#a0a6ad",
-	bracket   = "#8b929a",
-	string    = "#7d858e",
-	comment   = "#6e757d",
-	keyword   = "#ee8585",
-	func      = "#d2a8ff",
-	type      = "#4EC9B0",
-	constant  = "#79c0ff",
-	field     = "#c4bb98",
-	parameter = "#a4b2d4",
+	text      = mono,
+	operator  = mono,
+	bracket   = mono,
+	string    = str,
+	comment   = dim,
+	keyword   = mono,
+	func      = mono,
+	type      = mono,
+	constant  = mono,
+	field     = mono,
+	parameter = mono,
 }
 
 -- stylua: ignore
@@ -42,19 +42,22 @@ local sol = {
 -- Editor chrome: line numbers, selections, borders and the neogit diff.
 -- stylua: ignore
 local ui = {
-	line_number         = "#858889",
-	line_number_current = "#bbbebf",
-	cursor_line         = "#242526",
-	selection           = "#2d3a47",
+	line_number         = "#566c74",
+	line_number_current = "#6e8a93",
+	cursor_line         = base02,
+	selection           = "#004454",
 	search              = "#005a6f",
 	match               = "#004454",
+	tab                 = "#003847",
 	border              = "#2c3036",
-	float_border        = "#14505f",
-	panel               = "#191a1b",
-	diff_add            = "#17271b",
-	diff_add_inline     = "#1c3821",
-	diff_delete         = "#2e1a1a",
-	diff_delete_inline  = "#452120",
+	float_border        = "#51676d",
+	panel               = "#00212b",
+	indent              = "#3d555c",
+	-- Solarized green and red over the terminal's #00212b, at 15% for a line and 30% inline.
+	diff_add            = "#143325",
+	diff_add_inline     = "#28451e",
+	diff_delete         = "#21242c",
+	diff_delete_inline  = "#42262c",
 }
 
 -- Markdown colours, the values the 2026 Dark theme in VS Code gives the markdown scopes. Headings
@@ -198,8 +201,6 @@ return {
 						"@keyword.repeat",
 						"@keyword.exception",
 						"@keyword.import",
-						"@keyword.directive",
-						"@keyword.directive.define",
 						"@keyword.debug",
 						"@keyword.type",
 						"@keyword.type.c",
@@ -488,6 +489,10 @@ return {
 					}
 
 					pool.preprocessor = {
+						"@keyword.directive",
+						"@keyword.directive.define",
+						"@keyword.import.c",
+						"@keyword.import.cpp",
 						"PreProc",
 						"Include",
 						"Define",
@@ -553,6 +558,11 @@ return {
 						"@comment.error",
 					}
 
+					-- @brief, @param and the other doxygen tags.
+					pool.comment_tags = {
+						"@keyword.doxygen",
+					}
+
 					pool.strings = {
 						"String",
 						"@string",
@@ -562,9 +572,6 @@ return {
 						"@lsp.type.regexp",
 					}
 
-					-- Escapes drop back to plain weight so they read as breaks
-					-- inside the bold run, same trick as the VS Code theme used
-					-- for quote marks.
 					pool.string_escapes = {
 						"@string.escape",
 						"@lsp.type.escapeSequence",
@@ -647,6 +654,10 @@ return {
 
 					pool.markup_inline_code = {
 						"@markup.raw.markdown_inline",
+					}
+
+					-- C comments are parsed as vimdoc, so this colours `names` there too.
+					pool.help_inline_code = {
 						"@markup.raw.vimdoc",
 					}
 
@@ -732,7 +743,7 @@ return {
 						builtin_constants      = { fg = code.constant,                   style = {} },
 						numbers                = { fg = code.constant,                   style = {} },
 						booleans               = { fg = code.constant,                   style = {} },
-						characters             = { fg = code.string,                     style = {} },
+						characters             = { fg = code.string,                     style = { "bold" } },
 						types                  = { fg = code.type,                       style = {} },
 						builtin_types          = { fg = code.type,                       style = { "italic" } },
 						library_names          = {                                       style = {} },
@@ -746,7 +757,7 @@ return {
 						operators              = { fg = code.operator,                   style = {} },
 						brackets               = { fg = code.bracket,                    style = {} },
 						punctuation            = { fg = code.operator,                   style = {} },
-						preprocessor           = { fg = code.keyword,                    style = {} },
+						preprocessor           = { fg = sol.green,                       style = {} },
 						modules                = { fg = code.text,                       style = {} },
 						builtin_modules        = { fg = code.text,                       style = {} },
 						labels                 = { fg = code.string,                     style = { "bold" } },
@@ -756,8 +767,9 @@ return {
 						comments               = { fg = code.comment,                    style = { "italic" } },
 						comment_docs           = { fg = code.comment,                    style = { "italic" } },
 						comment_notes          = { fg = code.comment,                    style = { "bold", "italic" } },
-						strings                = { fg = code.string,                     style = {} },
-						string_escapes         = { fg = code.constant,                   style = {} },
+						comment_tags           = { fg = sol.green,                       style = { "italic" } },
+						strings                = { fg = code.string,                     style = { "bold" } },
+						string_escapes         = { fg = code.string,                     style = { "bold" } },
 						string_urls            = { fg = sol.blue,                        style = { "underline" } },
 						markup_headings        = { fg = markup.heading,                  style = { "bold" } },
 						markup_heading_lines   = { fg = markup.heading,     bg = "NONE", style = { "bold" } },
@@ -770,6 +782,7 @@ return {
 						markdown_strong        = { fg = markup.emphasis,                 style = { "bold" } },
 						markdown_strikethrough = { fg = code.text,                       style = { "strikethrough" } },
 						markup_inline_code     = { fg = markup.inline_code,              style = {} },
+						help_inline_code       = { fg = str,                             style = {} },
 						markup_code_blocks     = { fg = code.text,                       style = {} },
 						markdown_quotes        = { fg = markup.quote,                    style = {} },
 						markdown_rules         = { fg = markup.rule,                     style = { "bold" } },
@@ -793,12 +806,12 @@ return {
 					end
 
 					-- ibl copies these on ColorScheme, before the highlights table further down is
-					-- applied, so they are set here. The indent is dimmer than the theme's #93a1a180.
+					-- applied, so they are set here. The indent is lighter than the theme's #93a1a180.
 					o.Whitespace = { fg = base02 }
 					o.NonText = { fg = base02 }
-					o.IblIndent = { fg = ui.border }
-					o.IblScope = { fg = ui.border }
-					o.MiniIndentscopeSymbol = { fg = ui.border }
+					o.IblIndent = { fg = ui.indent }
+					o.IblScope = { fg = ui.indent }
+					o.MiniIndentscopeSymbol = { fg = ui.indent }
 
 					return o
 				end,
@@ -956,7 +969,7 @@ return {
 
 			QuickFixLine               = {                              bg = base02,                style = { "bold" } },
 
-			WinSeparator               = { fg = ui.border,              bg = "NONE" },
+			WinSeparator              = { fg = base02,                 bg = "NONE" },
 			EndOfBuffer                = { fg = ui.border },
 
 			-- floats stay transparent
@@ -967,11 +980,11 @@ return {
 			TelescopeSelection         = {                              bg = "NONE",                style = { "bold" } },
 			TelescopeSelectionCaret    = { fg = sol.cyan,               bg = "NONE" },
 			TelescopeMatching          = { fg = sol.yellow,                                         style = { "bold" } },
-			TelescopeBorder            = { fg = ui.border,              bg = "NONE" },
-			TelescopePromptBorder      = { fg = ui.border,              bg = "NONE" },
-			TelescopeResultsBorder     = { fg = ui.border,              bg = "NONE" },
-			TelescopePreviewBorder     = { fg = ui.border,              bg = "NONE" },
-			NvimTreeWinSeparator       = { fg = ui.border,              bg = "NONE" },
+			TelescopeBorder            = { fg = ui.float_border,        bg = "NONE" },
+			TelescopePromptBorder      = { fg = ui.float_border,        bg = "NONE" },
+			TelescopeResultsBorder     = { fg = ui.float_border,        bg = "NONE" },
+			TelescopePreviewBorder     = { fg = ui.float_border,        bg = "NONE" },
+			NvimTreeWinSeparator       = { fg = base02,                 bg = "NONE" },
 			NvimTreeEndOfBuffer        = { fg = ui.border },
 			RenderMarkdownCodeInline   = {                              bg = "NONE" },
 
@@ -1011,14 +1024,15 @@ return {
 			NeogitDiffHeader           = { fg = code.text,              bg = ui.panel,              style = { "bold" } },
 			NeogitDiffHeaderHighlight  = { fg = code.text,              bg = ui.panel,              style = { "bold" } },
 			NeogitHunkHeader           = { fg = code.operator,          bg = ui.cursor_line,        style = {} },
-			NeogitHunkHeaderHighlight  = { fg = code.text,              bg = ui.border,             style = {} },
-			NeogitHunkHeaderCursor     = { fg = code.text,              bg = ui.border,             style = {} },
+			NeogitHunkHeaderHighlight  = { fg = code.text,              bg = ui.tab,                style = {} },
+			NeogitHunkHeaderCursor     = { fg = code.text,              bg = ui.tab,                style = {} },
 			NeogitSectionHeader        = { fg = code.text,                                          style = { "bold" } },
 			NeogitBranch               = { fg = code.parameter,                                     style = { "bold" } },
 			NeogitBranchHead           = { fg = code.parameter,                                     style = { "bold", "underline" } },
 			NeogitRemote               = { fg = code.field,                                         style = { "bold" } },
 			NeogitGraphAuthor          = { fg = code.operator },
 			NeogitCursorLine           = {                              bg = ui.cursor_line },
+			NeogitFloatBorder          = { fg = ui.float_border,        bg = "NONE" },
 			NeogitActiveItem           = { fg = "NONE",                 bg = "NONE" },
 			NeogitDiffContextCursor    = {                              bg = "NONE" },
 			NeogitDiffAddCursor        = { fg = "NONE",                 bg = ui.diff_add },
