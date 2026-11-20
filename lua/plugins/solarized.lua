@@ -757,7 +757,7 @@ return {
 						operators              = { fg = code.operator,                   style = {} },
 						brackets               = { fg = code.bracket,                    style = {} },
 						punctuation            = { fg = code.operator,                   style = {} },
-						preprocessor           = { fg = sol.green,                       style = {} },
+						preprocessor           = { fg = sol.green,                       style = {"bold"} },
 						modules                = { fg = code.text,                       style = {} },
 						builtin_modules        = { fg = code.text,                       style = {} },
 						labels                 = { fg = code.string,                     style = { "bold" } },
