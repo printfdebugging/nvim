@@ -792,6 +792,14 @@ return {
 						end
 					end
 
+					-- ibl copies these on ColorScheme, before the highlights table further down is
+					-- applied, so they are set here. The indent is dimmer than the theme's #93a1a180.
+					o.Whitespace = { fg = base02 }
+					o.NonText = { fg = base02 }
+					o.IblIndent = { fg = ui.border }
+					o.IblScope = { fg = ui.border }
+					o.MiniIndentscopeSymbol = { fg = ui.border }
+
 					return o
 				end,
 			},
@@ -948,12 +956,6 @@ return {
 
 			QuickFixLine               = {                              bg = base02,                style = { "bold" } },
 
-			-- Dimmer than the theme's #93a1a180, which competed with comment text.
-			Whitespace                 = { fg = base02 },
-			NonText                    = { fg = base02 },
-			IblIndent                  = { fg = ui.border },
-			IblScope                   = { fg = ui.border },
-			MiniIndentscopeSymbol      = { fg = ui.border },
 			WinSeparator               = { fg = ui.border,              bg = "NONE" },
 			EndOfBuffer                = { fg = ui.border },
 
