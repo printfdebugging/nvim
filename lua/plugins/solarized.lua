@@ -741,7 +741,7 @@ return {
 						attributes             = { fg = code.text,                       style = {} },
 						builtin_attributes     = { fg = code.text,                       style = {} },
 						constants              = { fg = code.constant,                   style = { "bold" } },
-						builtin_constants      = { fg = code.constant,                   style = {} },
+						builtin_constants      = { fg = code.constant,                   style = { "bold" } },
 						numbers                = { fg = code.constant,                   style = {} },
 						booleans               = { fg = code.constant,                   style = {} },
 						characters             = { fg = code.string,                     style = { "bold" } },
