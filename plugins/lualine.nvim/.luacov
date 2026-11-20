@@ -1,17 +1,17 @@
 return {
   include = {
-    "lua/lualine$",
-    "lua/lualine_require$",
-    "lua/lualine%/.+$",
+    'lua/lualine$',
+    'lua/lualine_require$',
+    'lua/lualine%/.+$',
   },
   exclude = {
-    "lua/lualine/themes%/.+$",
-    "lua/lualine/extensions%/.+$",
+    'lua/lualine/themes%/.+$',
+    'lua/lualine/extensions%/.+$',
   },
   modules = {
-    ["lualine"] = "lua/lualine.lua",
-    ["lualine_require"] = "lua/lualine_require.lua",
-    ["lualine.*"] = "lua/",
+    ['lualine'] = 'lua/lualine.lua',
+    ['lualine_require'] = 'lua/lualine_require.lua',
+    ['lualine.*'] = 'lua/',
   },
   statsfile = 'luacov.stats',
   reportfile = 'luacov.report',
