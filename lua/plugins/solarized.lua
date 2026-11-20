@@ -11,21 +11,6 @@ local base00 = "#657b83"
 local base02 = "#073642"
 local base03 = "#002b36"
 
--- Code token colours, from the Solarized Monochrome Dark theme in VS Code.
--- stylua: ignore
-local code = {
-	text      = mono,
-	operator  = mono,
-	bracket   = mono,
-	string    = str,
-	comment   = dim,
-	keyword   = mono,
-	func      = mono,
-	type      = mono,
-	constant  = mono,
-	field     = mono,
-	parameter = mono,
-}
 
 -- stylua: ignore
 local sol = {
@@ -37,6 +22,22 @@ local sol = {
 	blue    = "#268bd2",
 	cyan    = "#2aa198",
 	green   = "#859900",
+}
+
+-- Code token colours, from the Solarized Monochrome Dark theme in VS Code.
+-- stylua: ignore
+local code = {
+	text      = mono,
+	operator  = mono,
+	bracket   = mono,
+	string    = str,
+	comment   = dim,
+	keyword   = mono,
+	func      = mono,
+	type      = mono,
+	constant  = sol.blue,
+	field     = mono,
+	parameter = mono,
 }
 
 -- Editor chrome: line numbers, selections, borders and the neogit diff.
@@ -739,7 +740,7 @@ return {
 						member_declarations    = { fg = code.text,                       style = {} },
 						attributes             = { fg = code.text,                       style = {} },
 						builtin_attributes     = { fg = code.text,                       style = {} },
-						constants              = { fg = code.constant,                   style = {} },
+						constants              = { fg = code.constant,                   style = { "bold" } },
 						builtin_constants      = { fg = code.constant,                   style = {} },
 						numbers                = { fg = code.constant,                   style = {} },
 						booleans               = { fg = code.constant,                   style = {} },
