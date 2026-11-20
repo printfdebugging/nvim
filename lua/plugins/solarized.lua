@@ -963,9 +963,9 @@ return {
 			-- Swap the bg for style = { "underline" } if this is too loud.
 			MatchParen                 = { fg = str,                    bg = ui.match,              style = { "bold" } },
 
-			TabLineSel                 = { fg = base03,                 bg = sol.cyan,              style = { "bold" } },
-			TabLineFill                = {                              bg = "NONE" },
-			TabLine                    = { fg = dim,                    bg = "NONE" },
+			TabLineSel                 = { fg = str,                    bg = ui.tab,                style = {} },
+			TabLineFill                = {                              bg = base03 },
+			TabLine                    = { fg = base00,                 bg = base03 },
 
 			QuickFixLine               = {                              bg = base02,                style = { "bold" } },
 
