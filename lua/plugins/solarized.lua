@@ -989,6 +989,10 @@ return {
 			NvimTreeEndOfBuffer        = { fg = ui.border },
 			RenderMarkdownCodeInline   = {                              bg = "NONE" },
 
+			-- clangd sends code the preprocessor skips as a comment token, and only that.
+			["@lsp.type.comment.c"]    = { link = "Normal" },
+			["@lsp.type.comment.cpp"]  = { link = "Normal" },
+
 			-- signals: colour lives here, not in the code
 			DiagnosticError            = { fg = sol.red },
 			DiagnosticWarn             = { fg = sol.yellow },
