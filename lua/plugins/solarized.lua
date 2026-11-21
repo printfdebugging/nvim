@@ -14,7 +14,7 @@ local base03 = "#002b36"
 
 -- stylua: ignore
 local sol = {
-	yellow  = "#b58900",
+	yellow  = "#a88c26",
 	orange  = "#cb4b16",
 	red     = "#dc322f",
 	magenta = "#d33682",
@@ -34,7 +34,7 @@ local code = {
 	comment   = dim,
 	keyword   = mono,
 	func      = mono,
-	type      = mono,
+	type      = sol.yellow,
 	constant  = sol.blue,
 	field     = mono,
 	parameter = mono,
