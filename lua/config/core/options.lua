@@ -6,7 +6,7 @@
 
 local options = {
 	relativenumber = false,
-	number = false,
+	number = true,
 	fixendofline = false,
 	ruler = false,
 	cmdheight = 0,
