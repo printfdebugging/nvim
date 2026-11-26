@@ -726,7 +726,7 @@ function M.selectProgramForCwd()
 
 	vim.fn.jobstart(
 		"find build/Debug/bin -maxdepth 1 -type f -perm -u+x "
-			.. "-exec basename {} \\; | awk '/[0-9]/' | sort | fzf"
+			.. "-exec basename {} \\; | sort | fzf"
 			.. " --margin=0 --padding=0"
 			.. " --color=marker:#d08770,fg+:#002b36,bg+:#657b83,prompt:#bf616a"
 			.. " --layout=reverse --border sharp --info=inline --prompt='target: ' > "
