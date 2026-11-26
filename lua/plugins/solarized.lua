@@ -34,8 +34,8 @@ local code = {
 	comment   = dim,
 	keyword   = mono,
 	func      = mono,
-	type      = sol.yellow,
-	constant  = sol.blue,
+	type      = mono,
+	constant  = mono,
 	field     = mono,
 	parameter = mono,
 }
