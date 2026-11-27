@@ -635,9 +635,13 @@ function M.setup()
 						end,
 					})
 				end
-				timer:start(5, 0, vim.schedule_wrap(function()
-					render(event.buf)
-				end))
+				timer:start(
+					5,
+					0,
+					vim.schedule_wrap(function()
+						render(event.buf)
+					end)
+				)
 			end
 		end,
 	})
@@ -648,9 +652,13 @@ function M.setup()
 		callback = function()
 			local buf = vim.api.nvim_get_current_buf()
 			if attached[buf] then
-				timer:start(5, 0, vim.schedule_wrap(function()
-					render(buf)
-				end))
+				timer:start(
+					5,
+					0,
+					vim.schedule_wrap(function()
+						render(buf)
+					end)
+				)
 			end
 		end,
 	})

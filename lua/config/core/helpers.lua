@@ -147,6 +147,11 @@ function M.openRelImage(imgRelPath, maxWidth, maxHeight)
 
 	io.close(file)
 
+	if vim.fn.executable("feh") == 0 then
+		vim.ui.open(imgPath)
+		return
+	end
+
 	if not maxWidth and not maxHeight then
 		maxWidth = 1000
 	end
@@ -452,7 +457,7 @@ function M.followWikiLink()
 
 	-- A hyperlink goes to the browser whole, ahead of any reading of it as an anchor and fields.
 	if inner:sub(1, 8) == [[https://]] or inner:sub(1, 7) == [[http://]] then
-		vim.fn.system("xdg-open " .. inner)
+		vim.ui.open(inner)
 		return
 	end
 
@@ -571,8 +576,7 @@ function runCmdInLocList(cmd)
 end
 
 local function get_jobs()
-	local result = vim.fn.system("getconf _NPROCESSORS_ONLN")
-	return tonumber(vim.trim(result)) or 4
+	return vim.uv.available_parallelism()
 end
 
 function M.buildProject()
@@ -590,7 +594,7 @@ function M.buildProject()
 	end
 end
 
-local programsFile = os.getenv("HOME") .. "/.local/state/nvim/programs.lua"
+local programsFile = vim.fs.joinpath(vim.fn.stdpath("state"), "programs.lua")
 
 local function readPrograms()
 	local ok, programs = pcall(dofile, programsFile)
@@ -657,12 +661,15 @@ end
 
 function M.execute_current_file()
 	local file_extension = vim.fn.expand("%:e")
-	if file_extension == "cpp" then
-		vim.cmd("!g++ -std=c++20 -Wall -Weffc++ -Wextra -Wconversion -Wsign-conversion -Wshadow -pedantic-errors  % -o exe && ./exe")
+	-- MSYS2's clang64 has cc and c++ but no gcc, and cmd.exe cannot run ./exe.
+	local cc = vim.fn.executable("gcc") == 1 and "gcc" or "cc"
+	local cxx = vim.fn.executable("g++") == 1 and "g++" or "c++"
+	local exe = vim.fn.shellescape(vim.fn.fnamemodify("exe", ":p"))
+
+	if file_extension == "cpp" or file_extension == "cxx" then
+		vim.cmd("!" .. cxx .. " -std=c++20 -Wall -Weffc++ -Wextra -Wconversion -Wsign-conversion -Wshadow -pedantic-errors  % -o exe && " .. exe)
 	elseif file_extension == "c" then
-		vim.cmd("!gcc -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -pedantic-errors  % -o exe && ./exe")
-	elseif file_extension == "cxx" then
-		vim.cmd("!g++ -std=c++20 -Wall -Weffc++ -Wextra -Wconversion -Wsign-conversion -Wshadow -pedantic-errors  % -o exe && ./exe")
+		vim.cmd("!" .. cc .. " -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow -pedantic-errors  % -o exe && " .. exe)
 	elseif file_extension == "py" then
 		vim.cmd("!python %")
 	elseif file_extension == "lua" then
@@ -691,11 +698,12 @@ end
 local tabletostr = function(tbl)
 	local result = "{\n"
 	for k, v in pairs(tbl) do
+		-- %q escapes the backslashes of a Windows path.
 		if type(k) == "string" then
-			result = result .. '["' .. k .. '"]' .. "="
+			result = result .. string.format("[%q]=", k)
 		end
 		if type(v) == "string" then
-			result = result .. '"' .. v .. '"'
+			result = result .. string.format("%q", v)
 		end
 		result = result .. ",\n"
 	end
@@ -724,12 +732,32 @@ function M.selectProgramForCwd()
 		col = math.floor((vim.o.columns - width) / 2),
 	})
 
+	-- The list is built here rather than with find and sort, which are other
+	-- programs on Windows. There, executable() takes every file for a program when the shell is bash.
+	local bin = vim.fs.joinpath("build", "Debug", "bin")
+	local names = {}
+	for name, kind in vim.fs.dir(bin) do
+		local isProgram = vim.fn.executable(vim.fs.joinpath(bin, name)) == 1
+		if vim.fn.has("win32") == 1 then
+			isProgram = name:lower():match("%.exe$") ~= nil
+		end
+
+		if kind == "file" and isProgram then
+			table.insert(names, name)
+		end
+	end
+
+	table.sort(names)
+	local listFile = vim.fn.tempname()
+	vim.fn.writefile(names, listFile)
+
 	vim.fn.jobstart(
-		"find build/Debug/bin -maxdepth 1 -type f -perm -u+x "
-			.. "-exec basename {} \\; | sort | fzf"
+		"fzf"
 			.. " --margin=0 --padding=0"
 			.. " --color=marker:#d08770,fg+:#002b36,bg+:#657b83,prompt:#bf616a"
-			.. " --layout=reverse --border sharp --info=inline --prompt='target: ' > "
+			.. ' --layout=reverse --border sharp --info=inline --prompt="target: " < '
+			.. vim.fn.shellescape(listFile)
+			.. " > "
 			.. vim.fn.shellescape(choiceFile),
 		{
 			term = true,
@@ -737,6 +765,7 @@ function M.selectProgramForCwd()
 				pcall(vim.api.nvim_win_close, win, true)
 				local choice = vim.fn.filereadable(choiceFile) == 1 and vim.fn.readfile(choiceFile)[1]
 				os.remove(choiceFile)
+				os.remove(listFile)
 
 				if code == 0 and choice and choice ~= "" then
 					local programs = readPrograms()
@@ -756,7 +785,7 @@ function M.selectProgramForCwd()
 end
 
 M.getProgramPathForCwd = function()
-	local path = os.getenv("HOME") .. "/.local/state/nvim/programs.lua"
+	local path = programsFile
 	local paths
 	local cwd = vim.fn.getcwd()
 

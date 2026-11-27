@@ -47,7 +47,9 @@ local function reload_queries()
 end
 
 function M.reload(file)
-	local config_dir = vim.fn.stdpath("config") .. "/"
+	-- The config directory can be a symlink or junction, and Windows paths use backslashes.
+	local config_dir = vim.fs.normalize(vim.fn.resolve(vim.fn.stdpath("config"))) .. "/"
+	file = vim.fs.normalize(vim.fn.resolve(file))
 	if not vim.startswith(file, config_dir) then
 		return
 	end

@@ -143,9 +143,13 @@ return {
 			"cssls",
 			"pyright",
 			"bashls",
-			"gopls",
 			"emmet_ls",
 		}
+
+		-- gopls asks go for the module cache, so it cannot start without go.
+		if vim.fn.executable("go") == 1 then
+			table.insert(servers, "gopls")
+		end
 
 		for _, server in ipairs(servers) do
 			require("lspconfig")[server].setup({
@@ -158,17 +162,41 @@ return {
 			})
 		end
 
+		-- Without rustup, the rust-analyzer that Mason installs runs instead.
+		local rust_analyzer_cmd = { "rustup", "run", "stable", "rust-analyzer" }
+		if vim.fn.executable("rustup") == 0 then
+			rust_analyzer_cmd = { "rust-analyzer" }
+		end
+
 		require("lspconfig")["rust_analyzer"].setup({
 			capabilities = capabilities,
-			cmd = { "rustup", "run", "stable", "rust-analyzer" },
+			cmd = rust_analyzer_cmd,
 		})
 
 		vim.lsp.config("neocmake", {})
 		vim.lsp.enable("neocmake")
 
+		-- On Windows, clangd assumes the MSVC target and headers unless it may ask
+		-- the compiler that compile_commands.json names, such as MSYS2's clang.
+		local clangd_cmd = { "clangd", "-j=1" }
+		if vim.fn.has("win32") == 1 then
+			local drivers = {}
+			for _, compiler in ipairs({ "clang", "gcc", "cc" }) do
+				local path = vim.fn.exepath(compiler)
+				local driver = vim.fs.normalize(vim.fs.dirname(path)) .. "/*"
+				if path ~= "" and not vim.list_contains(drivers, driver) then
+					table.insert(drivers, driver)
+				end
+			end
+
+			if #drivers > 0 then
+				table.insert(clangd_cmd, "--query-driver=" .. table.concat(drivers, ","))
+			end
+		end
+
 		require("lspconfig")["clangd"].setup({
 			capabilities = capabilities,
-			cmd = { "clangd", "-j=1" },
+			cmd = clangd_cmd,
 		})
 
 		require("lspconfig")["lua_ls"].setup({

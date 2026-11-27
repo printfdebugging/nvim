@@ -9,7 +9,6 @@ return {
 		{ dir = nvim_lspconfig_dir },
 	},
 	config = function()
-		require("mason").setup()
 		require("mason-tool-installer").setup({
 			ensure_installed = {
 				-- formatters and linters

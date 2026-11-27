@@ -9,27 +9,32 @@ return {
 		{ dir = nvim_lspconfig_dir },
 	},
 	config = function()
-		require("mason").setup()
+		local servers = {
+			"lua_ls",
+			"jsonls",
+			"rust_analyzer",
+			"clangd",
+			"svelte",
+			"mesonlsp",
+			"glsl_analyzer",
+			"neocmake",
+			"pyright",
+			"ts_ls",
+			"html",
+			"ansiblels",
+			"bashls",
+			"cssls",
+			"emmet_ls",
+		}
+
+		-- Mason builds gopls with go.
+		if vim.fn.executable("go") == 1 then
+			table.insert(servers, "gopls")
+		end
+
 		require("mason-lspconfig").setup({
 			automatic_enable = false,
-			ensure_installed = {
-				"lua_ls",
-				"jsonls",
-				"rust_analyzer",
-				"clangd",
-				"svelte",
-				"mesonlsp",
-				"glsl_analyzer",
-				"neocmake",
-				"pyright",
-				"gopls",
-				"ts_ls",
-				"html",
-				"ansiblels",
-				"bashls",
-				"cssls",
-				"emmet_ls",
-			},
+			ensure_installed = servers,
 		})
 	end,
 }

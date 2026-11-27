@@ -172,7 +172,7 @@ vim.api.nvim_create_autocmd({ "BufWinEnter", "BufWritePost", "TextChanged", "Tex
 
 vim.api.nvim_create_autocmd("BufWritePost", {
 	group = vim.api.nvim_create_augroup("ReloadConfig", { clear = true }),
-	pattern = vim.fn.stdpath("config") .. "/*",
+	pattern = { vim.fs.normalize(vim.fn.stdpath("config")) .. "/*", vim.fs.normalize(vim.fn.resolve(vim.fn.stdpath("config"))) .. "/*" },
 	nested = true,
 	callback = function(args)
 		require("config.core.config_reload").reload(args.match)

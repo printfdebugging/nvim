@@ -66,3 +66,20 @@ end
 for key, value in pairs(globals) do
 	vim.g[key] = value
 end
+
+-- The MSYS2 clang64 toolchain goes ahead of older tools on PATH, such as a
+-- clang-format 5.0 that cannot read a current .clang-format.
+local msys2_clang64 = "C:/msys64/clang64/bin"
+if vim.fn.has("win32") == 1 and vim.fn.isdirectory(msys2_clang64) == 1 then
+	vim.env.PATH = msys2_clang64 .. ";" .. vim.env.PATH
+end
+
+-- Git Bash is the shell on Windows, with git and the Unix tools on its PATH.
+-- Neovim keeps the flags of cmd.exe even when it takes bash from $SHELL.
+local git_bash = "C:/Program Files/Git/bin/bash.exe"
+if vim.fn.has("win32") == 1 and vim.fn.executable(git_bash) == 1 then
+	vim.o.shell = '"' .. git_bash .. '"'
+	vim.o.shellcmdflag = "-c"
+	vim.o.shellquote = ""
+	vim.o.shellxquote = ""
+end
