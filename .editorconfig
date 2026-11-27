@@ -1,11 +1,3 @@
 [*]
-indent_size = 3
-indent_style = space
-
-[*.{c,h,cpp,hpp}]
-indent_style = space
-indent_size = 3
-
-[*.lua]
-indent_size = 3
-indent_style = space
+indent_style = tab
+indent_size = tab
