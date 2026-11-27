@@ -799,4 +799,12 @@ function M.startGdbAtCurrentLine()
 	vim.fn.jobstart({ "tmux", "new-window", cmd }, { detach = true })
 end
 
+-- VS Code reuses the window that already has the project open. On Windows, VS Code's bin folder
+-- also holds a code shell script, which Neovim cannot start.
+function M.openInVsCode()
+	local code = vim.fn.has("win32") == 1 and "code.cmd" or "code"
+	local position = vim.fn.expand("%:p") .. ":" .. vim.fn.line(".")
+	vim.system({ code, vim.fn.getcwd(), "--goto", position })
+end
+
 return M

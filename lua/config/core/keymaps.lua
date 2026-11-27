@@ -58,6 +58,7 @@ local normal_mode_leader_keymaps = {
 	{ "gx", ":Gitsigns reset_hunk<CR>" },
 	{ "rr", ":MdEvalClean<CR>" },
 	{ "sv", ":vsplit<CR>" },
+	{ "vs", helpers.openInVsCode },
 	{ "sh", ":split<CR>" },
 	{ "tx", ":tabclose<CR>" },
 	{ "tn", ":tabn<CR>" },
