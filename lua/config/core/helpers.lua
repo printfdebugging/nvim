@@ -579,21 +579,6 @@ local function get_jobs()
 	return vim.uv.available_parallelism()
 end
 
-function M.buildProject()
-	local pwd = vim.fn.getcwd()
-	if vim.uv.fs_stat(pwd .. "/Makefile") or vim.uv.fs_stat(pwd .. "/makefile") then
-		runCmdInLocList({
-			"make",
-			"VERBOSE=1",
-			"-j",
-			get_jobs(),
-			"build",
-		})
-	else
-		print("ERROR: Makefile not found")
-	end
-end
-
 local programsFile = vim.fs.joinpath(vim.fn.stdpath("state"), "programs.lua")
 
 local function readPrograms()
@@ -610,21 +595,6 @@ function M.runProject()
 			table.insert(cmd, "PROGRAM=" .. program)
 		end
 		runCmdInLocList(cmd)
-	else
-		print("ERROR: Makefile not found")
-	end
-end
-
-function M.runProjectWasm()
-	local pwd = vim.fn.getcwd()
-	if vim.uv.fs_stat(pwd .. "/Makefile") or vim.uv.fs_stat(pwd .. "/makefile") then
-		runCmdInLocList({
-			"make",
-			"VERBOSE=1",
-			"-j",
-			get_jobs(),
-			"run-wasm",
-		})
 	else
 		print("ERROR: Makefile not found")
 	end

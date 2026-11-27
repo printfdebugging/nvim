@@ -46,7 +46,7 @@ local normal_mode_leader_keymaps = {
 	},
 	{ "fh", ":lua telescope_last=0 require('telescope.builtin').help_tags()<CR>" },
 	{ "gs", ":lua telescope_last=1 require('telescope.builtin').git_status()<CR>" },
-	{ "ls", helpers.selectProgramForCwd },
+	{ "ls", ":Telescope buffers<CR>" },
 	{ "fb", ":lua telescope_last=0 require('telescope.builtin').current_buffer_fuzzy_find()<CR>" },
 	{ "fs", helpers.telescopeResume },
 	{ "fS", helpers.telescopeCleanResume },
@@ -73,10 +73,8 @@ local normal_mode_leader_keymaps = {
 }
 
 local normal_mode_keymaps = {
-	{ "<C-a>", helpers.buildProject },
 	{ "<C-s>", helpers.runProject },
 	{ "<C-S-s>", helpers.selectProgramForCwd },
-	{ "<C-d>", helpers.runProjectWasm },
 	{ "<C-f>", helpers.cleanProject },
 	{ "K", helpers.manOrHoverDoc },
 	{ "gr", helpers.references },
