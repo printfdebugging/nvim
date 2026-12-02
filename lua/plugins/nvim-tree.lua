@@ -4,7 +4,12 @@ local nvim_web_devicons_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins
 return {
 	dir = nvim_tree_dir,
 	version = "*",
-	lazy = false,
+	cmd = { "NvimTreeOpen", "NvimTreeClose", "NvimTreeToggle", "NvimTreeFocus", "NvimTreeRefresh", "NvimTreeClipboard", "NvimTreeFindFile", "NvimTreeFindFileToggle", "NvimTreeResize", "NvimTreeCollapse", "NvimTreeCollapseKeepBuffers", "NvimTreeHiTest" },
+	init = function()
+		if vim.fn.isdirectory(vim.fn.argv(0)) == 1 then
+			require("nvim-tree")
+		end
+	end,
 	dependencies = {
 		{ dir = nvim_web_devicons_dir },
 	},

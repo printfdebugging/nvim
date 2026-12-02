@@ -5,6 +5,7 @@ local nvim_dap_go_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "nv
 
 return {
 	dir = nvim_dap_disasm_dir,
+	cmd = { "DapToggleBreakpoint", "DapClearBreakpoints", "DapContinue", "DapNew", "DapPause", "DapTerminate", "DapDisconnect", "DapStepOver", "DapStepInto", "DapStepOut", "DapRestartFrame", "DapEval", "DapToggleRepl", "DapShowLog", "DapSetLogLevel", "DapViewOpen", "DapViewClose", "DapViewToggle", "DapViewWatch", "DapViewJump", "DapViewShow", "DapViewNavigate" },
 	dependencies = {
 		{ dir = nvim_dap_dir },
 		{ dir = nvim_dap_view_dir },

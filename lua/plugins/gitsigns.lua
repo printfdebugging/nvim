@@ -3,7 +3,7 @@ local plenary_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "plenar
 
 return {
 	dir = gitsigns_dir,
-	lazy = false,
+	event = "VeryLazy",
 	dependencies = {
 		{ dir = plenary_dir },
 	},

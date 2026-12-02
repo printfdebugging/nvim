@@ -2,6 +2,7 @@ local treesitter_context_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugin
 
 return {
 	dir = treesitter_context_dir,
+	cmd = "TSContext",
 	config = function()
 		require("treesitter-context").setup({
 			enable = false, -- Enable this plugin (Can be enabled/disabled later via commands)

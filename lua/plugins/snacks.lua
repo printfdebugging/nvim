@@ -4,6 +4,7 @@ local snacks_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "snacks.
 -- so they show in kitty, Ghostty, WezTerm and the st build carrying the kitty graphics patch.
 return {
 	dir = snacks_dir,
+	cond = vim.env.WT_SESSION == nil,
 	priority = 1000,
 	lazy = false,
 	opts = {

@@ -2,6 +2,7 @@ local outline_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "outlin
 
 return {
 	dir = outline_dir,
+	cmd = { "Outline", "OutlineOpen", "OutlineClose", "OutlineFocus", "OutlineFocusOutline", "OutlineFocusCode", "OutlineStatus", "OutlineFollow", "OutlineRefresh" },
 	config = function()
 		require("outline").setup({
 			outline_window = {

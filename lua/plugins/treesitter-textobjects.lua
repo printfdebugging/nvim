@@ -2,6 +2,7 @@ local nvim_treesitter_textobjects = vim.fs.joinpath(vim.fn.stdpath("config"), "p
 
 return {
 	dir = nvim_treesitter_textobjects,
+	event = "VeryLazy",
 	config = function()
 		-- configuration
 		require("nvim-treesitter-textobjects").setup({

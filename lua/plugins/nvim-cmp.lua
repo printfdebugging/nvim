@@ -8,10 +8,13 @@ local lua_snip_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "LuaSn
 local cmp_luasnip_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "cmp_luasnip")
 local lspkind_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "lspkind.nvim")
 local lspsaga_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "lspsaga.nvim")
+local mason_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "mason.nvim")
 
 return {
 	dir = nvim_cmp_dir,
+	event = "VeryLazy",
 	dependencies = {
+		{ dir = mason_dir },
 		{ dir = nvim_lspconfig_dir },
 		{ dir = cmp_nvim_lsp_dir },
 		{ dir = cmp_buffer_dir },

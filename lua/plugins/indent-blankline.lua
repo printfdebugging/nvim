@@ -2,6 +2,7 @@ local indent_blankline_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins"
 
 return {
 	dir = indent_blankline_dir,
+	event = "VeryLazy",
 	main = "ibl",
 	config = function()
 		-- A help file indents a code block from prose at the left edge, so a guide at the first

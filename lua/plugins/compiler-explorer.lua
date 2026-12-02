@@ -2,6 +2,7 @@ local compiler_explorer_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins
 
 return {
 	dir = compiler_explorer_dir,
+	cmd = { "CECompile", "CECompileLive", "CEFormat", "CEAddLibrary", "CELoadExample", "CEOpenWebsite", "CEDeleteCache" },
 	config = function()
 		require("compiler-explorer").setup({
 			url = "https://godbolt.org",

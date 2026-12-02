@@ -2,7 +2,7 @@ local comment_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "Commen
 
 return {
 	dir = comment_dir,
-	lazy = false,
+	event = "VeryLazy",
 	config = function()
 		require("Comment").setup({
 			opleader = {

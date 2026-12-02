@@ -3,6 +3,7 @@ local friendly_snippets_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins
 
 return {
 	dir = luasnip_dir,
+	lazy = true,
 	version = "v2.*",
 	build = "make install_jsregexp",
 	dependencies = {

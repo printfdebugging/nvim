@@ -3,6 +3,7 @@ local plenary_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "plenar
 
 return {
 	dir = telescope_dir,
+	cmd = "Telescope",
 	dependencies = {
 		{ dir = plenary_dir },
 	},

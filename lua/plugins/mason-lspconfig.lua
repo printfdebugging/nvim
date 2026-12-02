@@ -4,6 +4,7 @@ local nvim_lspconfig_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", 
 
 return {
 	dir = mason_lspconfig_dir,
+	event = "VeryLazy",
 	dependencies = {
 		{ dir = mason_dir },
 		{ dir = nvim_lspconfig_dir },

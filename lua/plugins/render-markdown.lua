@@ -2,6 +2,7 @@ local markdown_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "rende
 
 return {
 	dir = markdown_dir,
+	ft = "markdown",
 	config = function()
 		require("render-markdown").setup({
 			render_modes = true,

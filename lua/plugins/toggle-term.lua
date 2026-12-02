@@ -2,6 +2,8 @@ local toggleterm_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "tog
 
 return {
 	dir = toggleterm_dir,
+	cmd = "ToggleTerm",
+	event = "TermOpen",
 	config = function()
 		require("toggleterm").setup({
 			direction = "horizontal",
