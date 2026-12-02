@@ -5,7 +5,7 @@ local telescope_dir = vim.fs.joinpath(vim.fn.stdpath("config"), "plugins", "tele
 
 return {
 	dir = neogit_dir,
-	cmd = { "Neogit", "NeogitCommit", "NeogitLogCurrent", "NeogitResetState" },
+	priority = 1000,
 	dependencies = {
 		{ dir = plenary_dir },
 		{ dir = diffview_dir },
