@@ -1,0 +1,1089 @@
+-- The view: a tab of its own. One column holds, from the top, the download queue, the downloaded
+-- videos, the results and a one line search prompt. The thumbnail of the selected video fills the
+-- right half, and p shows or hides it. They are ordinary windows, so the cursor moves between them
+-- the way it moves between any splits, and each list has keys of its own.
+
+local config = require("yt.config")
+local image = require("yt.image")
+local library = require("yt.library")
+local queue = require("yt.queue")
+local thumbnail = require("yt.thumbnail")
+local ytdlp = require("yt.ytdlp")
+
+local M = {}
+
+local namespace = vim.api.nvim_create_namespace("yt")
+
+-- What the view shows. It outlives the view, so opening it again shows the same search. query is
+-- the query the results belong to, and selected is the index of the selected result.
+-- show_preview is whether the thumbnail is shown. It stays nil until the view first opens, and is
+-- read then from the choice saved in the last session.
+M.state = { query = nil, results = {}, selected = 1, searching = false, loading_more = false, message = nil, loaded_last = false, show_preview = nil }
+
+-- The open view, or nil: its tab, each pane as { win, buf }, and what each line of the queue and
+-- the library stands for.
+local view = nil
+
+-- The panes Tab moves through, in order.
+M.focus_order = { "queue", "library", "results", "prompt" }
+
+local titles = { preview = "Preview", results = "Results", prompt = "Search", queue = "Downloads", library = "Library" }
+
+-- What each action is called in the window bar of its pane, in the order the bar lists them.
+local hint_order = {
+	results = {
+		{ "results", "play", "play" },
+		{ "results", "download", "download" },
+		{ "results", "more", "more" },
+		{ "lists", "search", "search" },
+		{ "lists", "toggle_preview", "preview" },
+	},
+	prompt = { { "prompt", "submit", "search" }, { "prompt", "cancel", "back" }, { "prompt", "next", "next" }, { "prompt", "previous", "previous" } },
+	queue = { { "downloads", "remove", "remove" }, { "downloads", "retry", "retry" }, { "lists", "search", "search" } },
+	library = { { "library", "play", "play" }, { "library", "delete", "delete" }, { "library", "reload", "reload" }, { "lists", "search", "search" } },
+	preview = {},
+}
+
+-- The keys of a pane, as its window bar shows them: the first key of each action and its name.
+local function hint(name)
+	local parts = {}
+	for _, entry in ipairs(hint_order[name]) do
+		local first = config.key_list(config.options.keys[entry[1]][entry[2]])[1]
+		if first then
+			parts[#parts + 1] = first .. " " .. entry[3]
+		end
+	end
+	return table.concat(parts, "  ")
+end
+
+-- Every line of a list starts with one empty cell, so nothing touches the edge of the window.
+local margin = " "
+
+-- After the margin, every list has a column of this many cells: the length of a result, how far a
+-- download has got, or the size of a video on disk. The titles of all three lists start one cell
+-- after it, so they line up.
+local column = 7
+
+-- Where the column starts and where the title starts, counted from zero, in bytes and in cells
+-- alike, since both the margin and the column are plain spaces and digits.
+local column_start = #margin
+local title_start = #margin + column + 1
+
+-- Returns a line of a list: the margin, the text of the column, and the title.
+local function list_line(left, title)
+	return margin .. ("%" .. column .. "s %s"):format(left, title)
+end
+
+local function set_highlights()
+	local links = {
+		YtTitle = "Title",
+		YtHint = "Comment",
+		YtPromptPrefix = "Identifier",
+		YtDim = "Comment",
+		YtSaved = "DiagnosticOk",
+		YtDownloading = "DiagnosticWarn",
+		YtQueued = "Comment",
+		YtProgress = "DiagnosticWarn",
+		YtFailed = "DiagnosticError",
+		YtDay = "Title",
+	}
+	for name, target in pairs(links) do
+		vim.api.nvim_set_hl(0, name, { link = target, default = true })
+	end
+end
+
+local function valid_win(win)
+	return win ~= nil and vim.api.nvim_win_is_valid(win)
+end
+
+local function set_lines(buf, lines)
+	vim.bo[buf].modifiable = true
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+	vim.bo[buf].modifiable = false
+end
+
+local function escape(text)
+	return (text:gsub("%%", "%%%%"))
+end
+
+-- Each pane carries its title and its keys in its window bar.
+local function set_title(name, count)
+	local text = titles[name]
+	if count and count > 0 then
+		text = ("%s  %d"):format(text, count)
+	end
+	-- A narrow pane cuts the keys rather than the title, from the point %< marks.
+	vim.wo[view.panes[name].win].winbar = ("%%#YtTitle# %s %%*%%<%%=%%#YtHint#%s "):format(escape(text), escape(hint(name)))
+end
+
+-- Returns the name of the pane a window shows, if it is one.
+local function pane_of(win)
+	if not view then
+		return nil
+	end
+	for name, pane in pairs(view.panes) do
+		if pane.win == win then
+			return name
+		end
+	end
+end
+
+-- The thing the preview shows: the line under the cursor in the queue or the library when the
+-- cursor is there, and the selected result otherwise.
+local function current()
+	if not view then
+		return nil
+	end
+	local name = pane_of(vim.api.nvim_get_current_win())
+	if name == "queue" then
+		local line = vim.api.nvim_win_get_cursor(view.panes.queue.win)[1]
+		return queue.find(view.queue_lines[line] or "")
+	elseif name == "library" then
+		local line = vim.api.nvim_win_get_cursor(view.panes.library.win)[1]
+		return view.library_lines[line]
+	end
+	return M.state.results[M.state.selected]
+end
+
+M.current = current
+
+-- The ids next to the line under the cursor, which are likely to be shown next.
+local function neighbours()
+	local ids = {}
+	local name = pane_of(vim.api.nvim_get_current_win())
+	if name == "library" then
+		local line = vim.api.nvim_win_get_cursor(view.panes.library.win)[1]
+		for offset = -3, 3 do
+			local video = view.library_lines[line + offset]
+			if video then
+				ids[#ids + 1] = video.id
+			end
+		end
+	end
+	return ids
+end
+
+local function preload(id)
+	thumbnail.get(id, function(path)
+		if path then
+			image.preload(path)
+		end
+	end)
+end
+
+local preview_token = 0
+
+local function draw_preview()
+	if not view or not view.panes.preview or not valid_win(view.panes.preview.win) then
+		return
+	end
+	local pane = view.panes.preview
+	local target = current()
+	if not target then
+		image.clear(pane.buf)
+		set_lines(pane.buf, {})
+		view.preview_id = nil
+		return
+	end
+	if view.preview_id == target.id then
+		return
+	end
+	view.preview_id = target.id
+	if not image.available() then
+		image.clear(pane.buf)
+		set_lines(pane.buf, { "", "No thumbnails: they need snacks.nvim and a terminal with the kitty graphics protocol." })
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, 1, 0, { line_hl_group = "YtDim" })
+		return
+	end
+	local token = preview_token
+	thumbnail.get(target.id, function(path)
+		if not view or token ~= preview_token or view.preview_id ~= target.id then
+			return
+		end
+		if path then
+			image.show(pane.buf, pane.win, path)
+		else
+			image.clear(pane.buf)
+		end
+	end)
+	for _, id in ipairs(neighbours()) do
+		preload(id)
+	end
+end
+
+-- Shows the thumbnail of the current thing once the cursor has stayed on it for a moment, so moving
+-- quickly through a list does not draw every picture on the way.
+function M.update_preview()
+	if not view then
+		return
+	end
+	preview_token = preview_token + 1
+	local token = preview_token
+	vim.defer_fn(function()
+		if token == preview_token then
+			draw_preview()
+		end
+	end, 30)
+end
+
+-- The highlight group of a title, by the state of its video: on disk, downloading, waiting,
+-- failed, or nothing for a video that is in none of them.
+local function title_group(id, downloaded)
+	if downloaded and downloaded[id] then
+		return "YtSaved"
+	end
+	local item = queue.find(id)
+	if not item then
+		return nil
+	elseif item.state == "downloading" then
+		return "YtDownloading"
+	elseif item.state == "failed" then
+		return "YtFailed"
+	end
+	return "YtQueued"
+end
+
+local function render_results()
+	local buf = view.panes.results.buf
+	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
+	local state = M.state
+	set_title("results", #state.results)
+	if state.searching then
+		set_lines(buf, { "Searching for " .. state.query .. " ..." })
+		vim.api.nvim_buf_set_extmark(buf, namespace, 0, 0, { line_hl_group = "YtDim" })
+		return
+	end
+	if state.message then
+		set_lines(buf, { state.message })
+		vim.api.nvim_buf_set_extmark(buf, namespace, 0, 0, { line_hl_group = "YtFailed" })
+		return
+	end
+
+	-- With the cursor in the results, the line under it is the selected result, whatever moved it.
+	local win = view.panes.results.win
+	if vim.api.nvim_get_current_win() == win and #state.results > 0 then
+		state.selected = math.min(vim.api.nvim_win_get_cursor(win)[1], #state.results)
+	end
+
+	local lines, groups = {}, {}
+	for index, result in ipairs(state.results) do
+		local duration = result.live and "live" or library.format_duration(result.duration)
+		groups[index] = title_group(result.id, view.downloaded)
+		lines[index] = list_line(duration, result.title)
+	end
+	set_lines(buf, lines)
+	for index = 1, #lines do
+		vim.api.nvim_buf_set_extmark(buf, namespace, index - 1, column_start, { end_col = title_start - 1, hl_group = "YtDim" })
+		if groups[index] then
+			vim.api.nvim_buf_set_extmark(buf, namespace, index - 1, title_start, { end_col = #lines[index], hl_group = groups[index] })
+		end
+	end
+	if #state.results > 0 then
+		state.selected = math.max(1, math.min(state.selected, #state.results))
+		vim.api.nvim_win_set_cursor(view.panes.results.win, { state.selected, 0 })
+	end
+end
+
+local function render_prompt_info()
+	local buf = view.panes.prompt.buf
+	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
+	vim.api.nvim_buf_set_extmark(buf, namespace, 0, 0, {
+		virt_text = { { "> ", "YtPromptPrefix" } },
+		virt_text_pos = "inline",
+		right_gravity = false,
+	})
+	local info
+	if M.state.searching then
+		info = "searching"
+	elseif M.state.loading_more then
+		info = "loading more"
+	elseif #M.state.results > 0 then
+		info = ("%d/%d"):format(M.state.selected, #M.state.results)
+	end
+	if info then
+		vim.api.nvim_buf_set_extmark(buf, namespace, 0, 0, { virt_text = { { info, "YtDim" } }, virt_text_pos = "right_align" })
+	end
+end
+
+-- Cuts a text to at most the given number of cells, ending it with "..." when it is cut.
+local function fit(text, cells)
+	if vim.fn.strdisplaywidth(text) <= cells then
+		return text
+	end
+	if cells <= 3 then
+		return ("."):rep(math.max(cells, 0))
+	end
+	local kept = {}
+	local used = 0
+	for _, char in ipairs(vim.fn.split(text, "\\zs")) do
+		local width = vim.fn.strdisplaywidth(char)
+		if used + width > cells - 3 then
+			break
+		end
+		kept[#kept + 1] = char
+		used = used + width
+	end
+	return table.concat(kept) .. "..."
+end
+
+M._fit = fit
+
+-- The fewest cells a title keeps beside the progress of its download. In a narrower pane the
+-- progress is left out, and the percentage at the start of the line stays.
+local least_title = 12
+
+-- The note an empty list shows. It takes the background of the line under it, so the cursor line
+-- is highlighted across it.
+local function empty_note(text)
+	return { virt_text = { { margin .. text, "YtDim" } }, virt_text_pos = "overlay", hl_mode = "combine" }
+end
+
+local function render_queue()
+	local pane = view.panes.queue
+	vim.api.nvim_buf_clear_namespace(pane.buf, namespace, 0, -1)
+	view.queue_lines = {}
+	local width = vim.api.nvim_win_get_width(pane.win)
+	local lines, details = {}, {}
+	for index, item in ipairs(queue.items) do
+		local percent = item.state == "downloading" and ("%d%%"):format(math.floor(item.percent or 0)) or ""
+		-- The title stops one space short of the progress, and is cut with "..." where it would
+		-- run into it.
+		local room = width - title_start
+		local detail = item.state == "downloading" and item.detail ~= "" and item.detail or nil
+		if detail and room - vim.fn.strdisplaywidth(detail) - 1 >= least_title then
+			room = room - vim.fn.strdisplaywidth(detail) - 1
+			details[index] = detail
+		end
+		lines[index] = list_line(percent, fit(item.title or item.id, room))
+		view.queue_lines[index] = item.id
+	end
+	set_lines(pane.buf, lines)
+	for index, item in ipairs(queue.items) do
+		local extmark = { end_col = title_start - 1, hl_group = "YtProgress" }
+		if details[index] then
+			-- The progress takes the background of the line under it, so the cursor line is
+			-- highlighted across the whole width.
+			extmark.virt_text = { { details[index], "YtProgress" } }
+			extmark.virt_text_pos = "right_align"
+			extmark.hl_mode = "combine"
+		end
+		if item.state == "failed" and item.error then
+			extmark.virt_lines = { { { (" "):rep(title_start) .. item.error, "YtFailed" } } }
+		end
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, index - 1, column_start, extmark)
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, index - 1, title_start, { end_col = #lines[index], hl_group = title_group(item.id) })
+	end
+	if #lines == 0 then
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, 0, 0, empty_note("Nothing to download"))
+	end
+	set_title("queue", #queue.items)
+end
+
+local function render_library()
+	local pane = view.panes.library
+	vim.api.nvim_buf_clear_namespace(pane.buf, namespace, 0, -1)
+	-- The download folder is read here only, and the results take their saved marks from this read.
+	view.videos = library.scan()
+	view.downloaded = {}
+	for _, video in ipairs(view.videos) do
+		view.downloaded[video.id] = video
+	end
+	view.library_lines = {}
+	local lines, days, day = {}, {}, nil
+	for _, video in ipairs(view.videos) do
+		if video.day ~= day then
+			day = video.day
+			lines[#lines + 1] = margin .. day
+			days[#days + 1] = #lines
+		end
+		lines[#lines + 1] = list_line(library.format_size(video.size), video.title)
+		view.library_lines[#lines] = video
+	end
+	set_lines(pane.buf, lines)
+	for _, line in ipairs(days) do
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, line - 1, 0, { line_hl_group = "YtDay" })
+	end
+	for line in pairs(view.library_lines) do
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, line - 1, column_start, { end_col = title_start - 1, hl_group = "YtDim" })
+	end
+	if #lines == 0 then
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, 0, 0, empty_note("No downloads yet"))
+	end
+	set_title("library", #view.videos)
+end
+
+function M.render()
+	if not view then
+		return
+	end
+	render_library()
+	render_results()
+	render_prompt_info()
+	render_queue()
+	M.update_preview()
+end
+
+local function last_search_file()
+	return vim.fs.joinpath(config.options.state_dir, "last-search.json")
+end
+
+local function save_last_search()
+	require("yt.files").write(last_search_file(), vim.json.encode({ query = M.state.query, results = M.state.results }))
+end
+
+local function load_last_search()
+	if M.state.loaded_last then
+		return
+	end
+	M.state.loaded_last = true
+	local file = io.open(last_search_file(), "r")
+	if not file then
+		return
+	end
+	local ok, payload = pcall(vim.json.decode, file:read("*a"), { luanil = { object = true, array = true } })
+	file:close()
+	if ok and type(payload) == "table" and type(payload.results) == "table" and M.state.query == nil then
+		M.state.query = payload.query
+		M.state.results = payload.results
+		M.state.selected = 1
+	end
+end
+
+local function prompt_text()
+	if not view then
+		return ""
+	end
+	local lines = vim.api.nvim_buf_get_lines(view.panes.prompt.buf, 0, -1, false)
+	return vim.trim(table.concat(lines, " "))
+end
+
+M.actions = {}
+
+local search_generation = 0
+
+function M.actions.search(query)
+	search_generation = search_generation + 1
+	local generation = search_generation
+	M.state.query, M.state.results, M.state.selected = query, {}, 1
+	M.state.searching, M.state.message = true, nil
+	M.render()
+	ytdlp.search(query, function(results, err)
+		if generation ~= search_generation then
+			return
+		end
+		M.state.searching = false
+		M.state.results = results or {}
+		if err then
+			M.state.message = err
+		elseif #M.state.results == 0 then
+			M.state.message = "Nothing found for " .. query
+		end
+		save_last_search()
+		-- Every thumbnail is fetched and handed to the terminal now, so moving through the results
+		-- shows each one at once.
+		for _, result in ipairs(M.state.results) do
+			preload(result.id)
+		end
+		if view then
+			view.preview_id = nil
+		end
+		M.render()
+	end)
+end
+
+-- Fetches the next page of results for the query on screen, and adds the videos that are not in
+-- the list yet to its end. The cursor stays where it is.
+function M.actions.more()
+	local state = M.state
+	if not state.query or state.searching or state.loading_more or #state.results == 0 then
+		return
+	end
+	local generation = search_generation
+	state.loading_more = true
+	render_prompt_info()
+	ytdlp.search(state.query, function(results, err)
+		state.loading_more = false
+		if generation ~= search_generation then
+			return
+		end
+		local known = {}
+		for _, result in ipairs(state.results) do
+			known[result.id] = true
+		end
+		local added = 0
+		for _, result in ipairs(results or {}) do
+			if not known[result.id] then
+				known[result.id] = true
+				state.results[#state.results + 1] = result
+				added = added + 1
+				preload(result.id)
+			end
+		end
+		if err then
+			vim.notify(err, vim.log.levels.ERROR, { title = "yt" })
+		elseif added == 0 then
+			vim.notify("No more results for " .. state.query, vim.log.levels.INFO, { title = "yt" })
+		end
+		save_last_search()
+		M.render()
+	end, #state.results + 1)
+end
+
+-- Enter in the prompt, like Enter after / in a buffer: the cursor goes back to the results, and a
+-- query that differs from the one on screen is searched for. A search that found nothing, or
+-- failed, is tried again.
+function M.actions.submit()
+	local query = prompt_text()
+	M.actions.focus("results")
+	if query ~= "" and not M.state.searching and (query ~= M.state.query or #M.state.results == 0) then
+		M.actions.search(query)
+	end
+end
+
+-- Esc in the prompt, like Esc after / in a buffer: the query goes back to the one on screen, and the
+-- cursor goes back to the results.
+function M.actions.cancel_search()
+	if not view then
+		return
+	end
+	vim.api.nvim_buf_set_lines(view.panes.prompt.buf, 0, -1, false, { M.state.query or "" })
+	render_prompt_info()
+	M.actions.focus("results")
+end
+
+function M.actions.move(step)
+	local count = #M.state.results
+	if count == 0 or not view then
+		return
+	end
+	M.state.selected = math.max(1, math.min(count, M.state.selected + step))
+	vim.api.nvim_win_set_cursor(view.panes.results.win, { M.state.selected, 0 })
+	render_prompt_info()
+	M.update_preview()
+end
+
+-- Plays a result or a downloaded video. A video on disk plays from there.
+function M.actions.play(target)
+	target = target or current()
+	if not target or not target.id then
+		return
+	end
+	local video = library.by_id()[target.id]
+	local source = video and video.path or target.url or ("https://www.youtube.com/watch?v=" .. target.id)
+	local ok, err = pcall(vim.system, { config.options.commands.player, source }, { detach = true, stdout = false, stderr = false })
+	if not ok then
+		vim.notify("Could not start " .. config.options.commands.player .. ": " .. tostring(err), vim.log.levels.ERROR, { title = "yt" })
+		return
+	end
+	vim.notify("Playing " .. (target.title or target.id), vim.log.levels.INFO, { title = "yt" })
+	if config.options.close_on_play then
+		M.close()
+	end
+end
+
+function M.actions.download(target)
+	target = target or M.state.results[M.state.selected]
+	if not target then
+		return
+	end
+	local added, reason = queue.add(target)
+	if not added then
+		vim.notify((target.title or target.id) .. ": " .. reason, vim.log.levels.INFO, { title = "yt" })
+	end
+	M.render()
+end
+
+local function queue_item_under_cursor()
+	if not view then
+		return nil
+	end
+	local line = vim.api.nvim_win_get_cursor(view.panes.queue.win)[1]
+	return queue.find(view.queue_lines[line] or "")
+end
+
+function M.actions.cancel()
+	local item = queue_item_under_cursor()
+	if item then
+		queue.remove(item.id)
+		M.render()
+	end
+end
+
+function M.actions.retry()
+	local item = queue_item_under_cursor()
+	if item then
+		queue.retry(item.id)
+		M.render()
+	end
+end
+
+-- Deletes the video under the cursor in the library, once it is confirmed.
+function M.actions.delete()
+	if not view then
+		return
+	end
+	local video = view.library_lines[vim.api.nvim_win_get_cursor(view.panes.library.win)[1]]
+	if not video then
+		return
+	end
+	if vim.fn.confirm("Delete " .. video.path .. "?", "&Yes\n&No", 2) ~= 1 then
+		return
+	end
+	local ok, err = library.delete(video.path)
+	if not ok then
+		vim.notify("Could not delete: " .. tostring(err), vim.log.levels.ERROR, { title = "yt" })
+	end
+	M.render()
+end
+
+function M.actions.focus(name)
+	if view and view.panes[name] and valid_win(view.panes[name].win) then
+		vim.api.nvim_set_current_win(view.panes[name].win)
+	end
+end
+
+function M.actions.cycle(step)
+	if not view then
+		return
+	end
+	-- From the thumbnail, which Tab does not stop at, Tab moves on as from the results.
+	local name = pane_of(vim.api.nvim_get_current_win())
+	local index = 1
+	for position, other in ipairs(M.focus_order) do
+		if other == name or (name == "preview" and other == "results") then
+			index = position
+		end
+	end
+	local count = #M.focus_order
+	M.actions.focus(M.focus_order[(index - 1 + step) % count + 1])
+end
+
+-- Maps every key of an action. An action without keys gets none.
+local function map(buf, modes, keys, action)
+	for _, lhs in ipairs(config.key_list(keys)) do
+		vim.keymap.set(modes, lhs, function()
+			action()
+		end, { buffer = buf, nowait = true, silent = true })
+	end
+end
+
+-- The keys every list has, and the thumbnail too.
+local function map_list_keys(buf)
+	local keys = config.options.keys
+	map(buf, "n", keys.lists.close, M.close)
+	map(buf, "n", keys.lists.search, function()
+		M.actions.focus("prompt")
+	end)
+	map(buf, "n", keys.lists.next_pane, function()
+		M.actions.cycle(1)
+	end)
+	map(buf, "n", keys.lists.previous_pane, function()
+		M.actions.cycle(-1)
+	end)
+	map(buf, "n", keys.lists.toggle_preview, M.actions.toggle_preview)
+end
+
+local function set_keymaps()
+	local actions = M.actions
+	local keys = config.options.keys
+	local function next_pane()
+		actions.cycle(1)
+	end
+	local function previous_pane()
+		actions.cycle(-1)
+	end
+	for _, name in ipairs({ "results", "queue", "library" }) do
+		map_list_keys(view.panes[name].buf)
+	end
+
+	local prompt = view.panes.prompt.buf
+	map(prompt, { "n", "i" }, keys.prompt.submit, actions.submit)
+	map(prompt, "i", keys.prompt.cancel, actions.cancel_search)
+	map(prompt, { "n", "i" }, keys.prompt.next, function()
+		actions.move(1)
+	end)
+	map(prompt, { "n", "i" }, keys.prompt.previous, function()
+		actions.move(-1)
+	end)
+	map(prompt, { "n", "i" }, keys.prompt.next_pane, next_pane)
+	map(prompt, { "n", "i" }, keys.prompt.previous_pane, previous_pane)
+	map(prompt, "n", keys.prompt.close, M.close)
+
+	local results = view.panes.results.buf
+	map(results, "n", keys.results.play, function()
+		actions.play(M.state.results[M.state.selected])
+	end)
+	map(results, "n", keys.results.download, actions.download)
+	map(results, "n", keys.results.more, actions.more)
+
+	local queue_buf = view.panes.queue.buf
+	map(queue_buf, "n", keys.downloads.remove, actions.cancel)
+	map(queue_buf, "n", keys.downloads.retry, actions.retry)
+
+	local library_buf = view.panes.library.buf
+	map(library_buf, "n", keys.library.play, actions.play)
+	map(library_buf, "n", keys.library.delete, actions.delete)
+	map(library_buf, "n", keys.library.reload, M.render)
+end
+
+local function scratch_buffer(name)
+	local buf = vim.api.nvim_create_buf(false, true)
+	vim.bo[buf].bufhidden = "wipe"
+	vim.bo[buf].swapfile = false
+	vim.bo[buf].filetype = "yt_" .. name
+	-- The name labels the tab. A buffer of an earlier view may still hold it while it is wiped.
+	pcall(vim.api.nvim_buf_set_name, buf, name == "prompt" and "yt" or ("yt-" .. name))
+	return buf
+end
+
+-- Makes the window show a new pane, with the options of a list rather than of a file.
+local function make_pane(name, win)
+	local buf = scratch_buffer(name)
+	-- A split copies the options of the window it came from, and winfixbuf would refuse the buffer.
+	pcall(function()
+		vim.wo[win].winfixbuf = false
+	end)
+	vim.api.nvim_win_set_buf(win, buf)
+	local options = {
+		number = false,
+		relativenumber = false,
+		signcolumn = "no",
+		foldcolumn = "0",
+		statuscolumn = "",
+		colorcolumn = "",
+		spell = false,
+		list = false,
+		wrap = name == "preview",
+		cursorline = name == "results" or name == "queue" or name == "library",
+		-- The window bar carries the title, so the status line under a pane is only a separator,
+		-- and the lines past the end of a list stay empty.
+		statusline = " ",
+		fillchars = "eob: ",
+	}
+	for option, value in pairs(options) do
+		vim.wo[win][option] = value
+	end
+	pcall(function()
+		vim.wo[win].winfixbuf = true
+	end)
+	if name ~= "prompt" then
+		vim.bo[buf].modifiable = false
+	end
+	view.panes[name] = { win = win, buf = buf }
+	return win
+end
+
+-- The share of the rows of the column that the downloads and the library take. The results take
+-- the rest, and the prompt one line.
+local downloads_share, library_share = 0.2, 0.3
+
+-- Gives the thumbnail the right half of the screen, and shares the rows of the column between the
+-- lists, with the prompt kept at one line.
+local function align()
+	local panes = view.panes
+	if panes.preview and valid_win(panes.preview.win) then
+		local width = vim.o.columns
+		vim.api.nvim_win_set_width(panes.preview.win, width - math.floor(width / 2) - 1)
+	end
+	-- The rows of the column, from the top of the downloads to the top of the prompt, less the
+	-- separators between the panes. A list made smaller by hand gives its rows to the prompt, so
+	-- the prompt is put back to one line before they are counted.
+	local function top(name)
+		return vim.api.nvim_win_get_position(panes[name].win)[1]
+	end
+	local function height(name)
+		return vim.api.nvim_win_get_height(panes[name].win)
+	end
+	local separators = top("prompt") - top("queue") - height("queue") - height("library") - height("results")
+	vim.api.nvim_win_set_height(panes.prompt.win, 1)
+	local rows = top("prompt") - top("queue") - separators
+	-- A pane needs a row for its window bar and one for a line of text.
+	local downloads = math.max(2, math.floor(rows * downloads_share))
+	local library_rows = math.max(2, math.floor(rows * library_share))
+	vim.api.nvim_win_set_height(panes.queue.win, downloads)
+	vim.api.nvim_win_set_height(panes.library.win, library_rows)
+	vim.api.nvim_win_set_height(panes.results.win, math.max(2, rows - downloads - library_rows))
+end
+
+function M.equalize()
+	if not view or not valid_win(view.panes.results.win) then
+		return
+	end
+	align()
+	view.preview_id = nil
+	M.update_preview()
+end
+
+-- Whether the thumbnail is shown is kept between sessions, in a file beside the queue.
+local function preview_choice_file()
+	return vim.fs.joinpath(config.options.state_dir, "view.json")
+end
+
+local function set_show_preview(shown)
+	M.state.show_preview = shown
+	require("yt.files").write(preview_choice_file(), vim.json.encode({ show_preview = shown }))
+end
+
+-- Returns the choice saved last, or the preview option when there is none.
+local function saved_show_preview()
+	local file = io.open(preview_choice_file(), "r")
+	if file then
+		local ok, payload = pcall(vim.json.decode, file:read("*a"))
+		file:close()
+		if ok and type(payload) == "table" and type(payload.show_preview) == "boolean" then
+			return payload.show_preview
+		end
+	end
+	return config.options.preview
+end
+
+local function set_autocmds()
+	view.augroup = vim.api.nvim_create_augroup("yt.view", { clear = true })
+	local group = view.augroup
+
+	vim.api.nvim_create_autocmd("VimResized", { group = group, callback = M.equalize })
+	-- A colour scheme clears the highlight groups, so the links are set again.
+	vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = set_highlights })
+	vim.api.nvim_create_autocmd("WinResized", {
+		group = group,
+		callback = function()
+			if not view then
+				return
+			end
+			local resized = vim.v.event.windows or {}
+			if view.panes.preview and vim.tbl_contains(resized, view.panes.preview.win) then
+				view.preview_id = nil
+				M.update_preview()
+			end
+			-- The titles in the downloads are cut to the width of the pane.
+			if vim.tbl_contains(resized, view.panes.queue.win) then
+				render_queue()
+			end
+		end,
+	})
+	-- Closing the thumbnail hides it. Closing any other pane takes the whole view with it, and so
+	-- does closing the tab.
+	vim.api.nvim_create_autocmd("WinClosed", {
+		group = group,
+		callback = function(event)
+			local name = pane_of(tonumber(event.match))
+			if name == "preview" then
+				image.clear(view.panes.preview.buf)
+				view.panes.preview = nil
+				set_show_preview(false)
+				vim.schedule(M.equalize)
+			elseif name then
+				vim.schedule(M.close)
+			end
+		end,
+	})
+	vim.api.nvim_create_autocmd("TabClosed", {
+		group = group,
+		callback = function()
+			if view and not vim.api.nvim_tabpage_is_valid(view.tab) then
+				M.close()
+			end
+		end,
+	})
+	vim.api.nvim_create_autocmd("WinEnter", {
+		group = group,
+		callback = function()
+			local name = pane_of(vim.api.nvim_get_current_win())
+			if name == "prompt" then
+				vim.cmd("startinsert!")
+			end
+			if name then
+				view.preview_id = nil
+				M.update_preview()
+			end
+		end,
+	})
+	vim.api.nvim_create_autocmd("WinLeave", {
+		group = group,
+		callback = function()
+			if pane_of(vim.api.nvim_get_current_win()) == "prompt" then
+				vim.cmd("stopinsert")
+			end
+		end,
+	})
+	vim.api.nvim_create_autocmd("CursorMoved", {
+		group = group,
+		buffer = view.panes.results.buf,
+		callback = function()
+			if #M.state.results > 0 and not M.state.searching then
+				M.state.selected = vim.api.nvim_win_get_cursor(view.panes.results.win)[1]
+				render_prompt_info()
+				M.update_preview()
+			end
+		end,
+	})
+	for _, name in ipairs({ "queue", "library" }) do
+		vim.api.nvim_create_autocmd("CursorMoved", { group = group, buffer = view.panes[name].buf, callback = M.update_preview })
+	end
+	-- The prompt holds one line.
+	vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+		group = group,
+		buffer = view.panes.prompt.buf,
+		callback = function()
+			local buf = view.panes.prompt.buf
+			if vim.api.nvim_buf_line_count(buf) > 1 then
+				local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), " ")
+				vim.api.nvim_buf_set_lines(buf, 0, -1, false, { text })
+			end
+		end,
+	})
+end
+
+function M.is_open()
+	return view ~= nil
+end
+
+-- The panes of the open view and its tab, for the tests.
+function M._view()
+	return view
+end
+
+-- Opens the thumbnail as a split over the full height of the right half.
+local function open_preview()
+	local win
+	vim.api.nvim_win_call(view.panes.queue.win, function()
+		vim.cmd("botright vsplit")
+		win = vim.api.nvim_get_current_win()
+	end)
+	make_pane("preview", win)
+	set_title("preview")
+	map_list_keys(view.panes.preview.buf)
+end
+
+-- Shows the thumbnail when it is hidden, and hides it when it is shown. The lists take the whole
+-- width while it is hidden.
+function M.actions.toggle_preview()
+	if not view then
+		return
+	end
+	local pane = view.panes.preview
+	if pane and valid_win(pane.win) then
+		image.clear(pane.buf)
+		view.panes.preview = nil
+		set_show_preview(false)
+		vim.api.nvim_win_close(pane.win, true)
+	else
+		set_show_preview(true)
+		open_preview()
+	end
+	align()
+	view.preview_id = nil
+	M.update_preview()
+end
+
+local function build()
+	vim.cmd("tabnew")
+	local first_buf = vim.api.nvim_get_current_buf()
+	view = { tab = vim.api.nvim_get_current_tabpage(), panes = {}, queue_lines = {}, library_lines = {}, downloaded = {} }
+
+	make_pane("queue", vim.api.nvim_get_current_win())
+	if vim.api.nvim_buf_is_valid(first_buf) then
+		pcall(vim.api.nvim_buf_delete, first_buf, { force = true })
+	end
+	vim.cmd("rightbelow split")
+	make_pane("library", vim.api.nvim_get_current_win())
+	vim.cmd("rightbelow split")
+	make_pane("results", vim.api.nvim_get_current_win())
+	vim.cmd("rightbelow split")
+	local prompt = make_pane("prompt", vim.api.nvim_get_current_win())
+	set_title("prompt")
+	-- The prompt shows one line of text, under the row of its window bar.
+	vim.api.nvim_win_set_height(prompt, 1)
+	vim.wo[prompt].winfixheight = true
+	if M.state.show_preview == nil then
+		M.state.show_preview = saved_show_preview()
+	end
+	if M.state.show_preview then
+		open_preview()
+	end
+	align()
+end
+
+-- Opens the view, or goes to its tab when it is open.
+function M.open()
+	if view and vim.api.nvim_tabpage_is_valid(view.tab) then
+		vim.api.nvim_set_current_tabpage(view.tab)
+		return
+	end
+	set_highlights()
+	queue.ensure_loaded()
+	load_last_search()
+	build()
+	if M.state.query then
+		vim.api.nvim_buf_set_lines(view.panes.prompt.buf, 0, -1, false, { M.state.query })
+	end
+
+	set_keymaps()
+	set_autocmds()
+	view.unsubscribe = queue.on_change(function()
+		if not view then
+			return
+		end
+		-- A download that finished leaves the queue and joins the library, so the download folder is
+		-- read again only when the queue has fewer or more downloads than before.
+		local count = #queue.items
+		if count ~= view.queue_count then
+			view.queue_count = count
+			render_library()
+		end
+		render_queue()
+		render_results()
+	end)
+	view.queue_count = #queue.items
+	M.render()
+	-- The thumbnails of the library are fetched now, all together, so moving through it finds each
+	-- one on disk. Those already there cost one look at the disk each.
+	for _, video in ipairs(view.videos) do
+		thumbnail.get(video.id, function() end)
+	end
+	-- The cursor starts in the results, and / takes it to the prompt.
+	M.actions.focus("results")
+	vim.cmd("stopinsert")
+end
+
+-- Closes the view and its tab. The search, the queue and the downloads stay.
+function M.close()
+	if not view then
+		return
+	end
+	local closing = view
+	view = nil
+	vim.cmd("stopinsert")
+	closing.unsubscribe()
+	pcall(vim.api.nvim_del_augroup_by_id, closing.augroup)
+	if closing.panes.preview then
+		image.clear(closing.panes.preview.buf)
+	end
+	if not vim.api.nvim_tabpage_is_valid(closing.tab) then
+		return
+	end
+	if #vim.api.nvim_list_tabpages() > 1 then
+		vim.cmd.tabclose(vim.api.nvim_tabpage_get_number(closing.tab))
+	else
+		-- The only tab cannot be closed, so it is left with one empty window. The window of the pane
+		-- that was closed is gone, so any window still in the tab will do.
+		local win = vim.api.nvim_tabpage_list_wins(closing.tab)[1]
+		vim.api.nvim_set_current_win(win)
+		vim.wo[win].winfixbuf = false
+		vim.cmd("enew")
+		vim.cmd("only")
+	end
+end
+
+-- Opens the view, goes back to the tab before it when the view is the current tab.
+function M.toggle()
+	if view and vim.api.nvim_get_current_tabpage() == view.tab then
+		if not pcall(vim.cmd, "tabnext #") then
+			vim.cmd("tabprevious")
+		end
+	else
+		M.open()
+	end
+end
+
+return M

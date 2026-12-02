@@ -1,0 +1,11 @@
+{
+  "_type": "playlist",
+  "id": "git rebase",
+  "title": "git rebase",
+  "entries": [
+    {"_type": "url", "ie_key": "Youtube", "id": "aaaaaaaaaa1", "url": "https://www.youtube.com/watch?v=aaaaaaaaaa1", "title": "Git rebase explained", "channel": "A channel", "uploader": null, "duration": 754.0, "live_status": null},
+    {"_type": "url", "ie_key": "Youtube", "id": "bbbbbbbbbb2", "url": "https://www.youtube.com/watch?v=bbbbbbbbbb2", "title": "Only an uploader", "channel": null, "uploader": "An uploader", "duration": null, "live_status": null},
+    {"_type": "url", "ie_key": "Youtube", "id": "ccccccccc_3", "url": "https://www.youtube.com/watch?v=ccccccccc_3", "title": "A live stream", "channel": "Live", "duration": null, "live_status": "is_live"},
+    {"_type": "url", "ie_key": "YoutubeTab", "id": null, "title": "A channel, not a video"}
+  ]
+}

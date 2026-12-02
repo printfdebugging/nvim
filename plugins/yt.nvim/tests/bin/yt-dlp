@@ -1,0 +1,63 @@
+#!/bin/sh
+# Stands in for yt-dlp in the tests. Every call is written to $YT_STUB_CALLS.
+#   YT_STUB_SEARCH           the JSON file a search prints
+#   YT_STUB_FAIL             fail every call with this message
+#   YT_STUB_REJECT_COOKIES   fail every call that carries --cookies
+#   YT_STUB_DELAY            seconds between the progress lines of a download (0.05)
+#   YT_STUB_NO_MORE          a search for a later page finds nothing
+# A search for a later page, with --playlist-items 26-50, makes up one video for each place, with
+# the id more0000026 and so on. The first place repeats a video of the first page.
+# A download prints three progress lines, then makes an empty file named the way --output says.
+
+[ -n "$YT_STUB_CALLS" ] && printf '%s\n' "$*" >>"$YT_STUB_CALLS"
+
+for argument in "$@"; do
+    if [ "$argument" = "--cookies" ] && [ -n "$YT_STUB_REJECT_COOKIES" ]; then
+        echo "ERROR: [youtube] the cookies are no longer valid" >&2
+        exit 1
+    fi
+done
+if [ -n "$YT_STUB_FAIL" ]; then
+    echo "WARNING: something unimportant" >&2
+    echo "ERROR: [youtube] $YT_STUB_FAIL" >&2
+    exit 1
+fi
+
+output="" url="" search="" items=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --output) output="$2"; shift ;;
+    --playlist-items) items="$2"; shift ;;
+    ytsearch*) search="$1" ;;
+    https://*) url="$1" ;;
+    esac
+    shift
+done
+
+if [ -n "$search" ] && [ -n "$items" ]; then
+    first="${items%-*}" last="${items#*-}"
+    printf '{"_type": "playlist", "entries": ['
+    if [ -z "$YT_STUB_NO_MORE" ]; then
+        printf '{"id": "aaaaaaaaaa1", "title": "Git rebase explained"}'
+        place=$((first + 1))
+        while [ "$place" -le "$last" ]; do
+            printf ', {"id": "more%07d", "title": "More result %d", "channel": "More", "duration": %d}' "$place" "$place" $((place * 60))
+            place=$((place + 1))
+        done
+    fi
+    printf ']}\n'
+    exit 0
+fi
+if [ -n "$search" ]; then
+    cat "$YT_STUB_SEARCH"
+    exit 0
+fi
+
+id="${url##*v=}"
+for percent in 10.0 55.5 100.0; do
+    echo "[download]  $percent% of ~  12.00MiB at    2.00MiB/s ETA 00:05"
+    sleep "${YT_STUB_DELAY:-0.05}"
+done
+file="$(printf '%s' "$output" | sed "s/%(title)s/Stub title/; s/%(id)s/$id/; s/%(ext)s/mp4/")"
+mkdir -p "$(dirname "$file")"
+: >"$file"

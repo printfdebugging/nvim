@@ -1,0 +1,31 @@
+#!/bin/sh
+# Stands in for curl in the tests. Each run adds a line to $YT_STUB_CURL_RUNS, and every address
+# asked for is written to $YT_STUB_CURL_LOG. An address that matches the extended regular
+# expression $YT_STUB_MISSING fails the way a missing page does and leaves no file, and any other
+# one gets a 1280x720 picture with bars above and below. Several "-o file address" pairs may be
+# given, as with --parallel.
+[ -n "$YT_STUB_CURL_RUNS" ] && echo run >>"$YT_STUB_CURL_RUNS"
+status=0
+output=""
+write_out=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+    -o) output="$2"; shift ;;
+    --parallel-max | --max-time) shift ;;
+    --write-out) write_out=1; shift ;;
+    http*)
+        printf '%s\n' "$1" >>"$YT_STUB_CURL_LOG"
+        if [ -n "$YT_STUB_MISSING" ] && printf '%s' "$1" | grep -Eq "$YT_STUB_MISSING"; then
+            status=22
+            code=404
+        else
+            magick -size 1280x720 xc:'#c04040' -bordercolor black -border 0x120 "jpg:$output"
+            code=200
+        fi
+        # With --write-out, each download is reported as it ends, as the plugin asks curl to.
+        [ -n "$write_out" ] && printf '%s %s\n' "$output" "$code"
+        ;;
+    esac
+    shift
+done
+exit $status

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stands in for mpv in the tests: writes what it was asked to play to $YT_STUB_PLAYED.
+printf '%s\n' "$*" >>"$YT_STUB_PLAYED"
