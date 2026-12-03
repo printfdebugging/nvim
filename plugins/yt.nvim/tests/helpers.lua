@@ -13,6 +13,7 @@ local stub_variables = {
 	"YT_STUB_DELAY",
 	"YT_STUB_MISSING",
 	"YT_STUB_NO_MORE",
+	"YT_STUB_EXIT",
 }
 
 -- Points yt.nvim at a new temporary folder and the stand-in programs, and forgets the state of the
@@ -37,6 +38,7 @@ function M.setup(options)
 	require("yt.config").setup(vim.tbl_deep_extend("force", {
 		results = 5,
 		download_dir = vim.fs.joinpath(dir, "videos"),
+		audio_dir = vim.fs.joinpath(dir, "audio"),
 		thumbnail_dir = vim.fs.joinpath(dir, "thumbnails"),
 		state_dir = vim.fs.joinpath(dir, "state"),
 		commands = {

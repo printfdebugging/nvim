@@ -65,12 +65,12 @@ end
 describe("the view", function()
 	before_each(fresh)
 
-	it("opens five ordinary windows in a tab of its own", function()
+	it("opens six ordinary windows in a tab of its own", function()
 		local tabs = #vim.api.nvim_list_tabpages()
 		ui.open()
 		h.eq(tabs + 1, #vim.api.nvim_list_tabpages())
 		local wins = vim.api.nvim_tabpage_list_wins(ui._view().tab)
-		h.eq(5, #wins)
+		h.eq(6, #wins)
 		for _, win in ipairs(wins) do
 			h.eq("", vim.api.nvim_win_get_config(win).relative, "a split, not a floating window")
 		end
@@ -78,38 +78,50 @@ describe("the view", function()
 		h.eq("n", vim.api.nvim_get_mode().mode, "in normal mode")
 	end)
 
-	it("stacks the downloads, the library, the results and the prompt in one column", function()
+	it("stacks the downloads, the library, the results and the prompt", function()
 		ui.open()
-		local order = { "queue", "library", "results", "prompt" }
+		local order = { "queue", "videos", "results", "prompt" }
 		for index, name in ipairs(order) do
-			h.eq(0, size(name).col, name .. " is in the left column")
-			h.eq(size("queue").width, size(name).width, name .. " is as wide as the column")
+			h.eq(0, size(name).col, name .. " starts at the left edge")
 			if index > 1 then
 				h.ok(size(name).row > size(order[index - 1]).row, name .. " is under " .. order[index - 1])
 			end
 		end
+		h.eq(vim.o.columns, size("queue").width, "the downloads take the whole width")
+		h.eq(vim.o.columns, size("prompt").width, "and so does the prompt")
 		h.eq(1, text_rows("prompt"), "the prompt shows one line")
-		h.ok(size("results").height > size("library").height, "the results are the largest list")
-		h.ok(size("library").height >= size("queue").height, "the library is larger than the downloads")
+		h.ok(size("results").height > size("videos").height, "the results are the largest list")
+		h.ok(size("videos").height >= size("queue").height, "the library is larger than the downloads")
 	end)
 
-	it("shows the thumbnail over the full height of the right half", function()
+	it("splits the library into the videos on the left and the audio on the right", function()
+		ui.open()
+		local left, right = size("videos"), size("audio")
+		near(left.width, right.width, "the halves")
+		h.eq(left.width + 1, right.col, "the audio starts after the separator")
+		h.eq(left.row, right.row)
+		h.eq(left.height, right.height)
+	end)
+
+	it("shows the thumbnail in the right half of the results", function()
 		ui.open()
 		local left, right = size("results"), size("preview")
 		near(left.width, right.width, "the halves")
 		h.eq(left.width + 1, right.col, "the right half starts after the separator")
-		h.eq(size("queue").row, right.row, "the thumbnail starts at the top")
-		h.eq(size("prompt").row + size("prompt").height, right.row + right.height, "and ends at the bottom")
+		h.eq(left.row, right.row, "the thumbnail starts at the top of the results")
+		h.eq(left.height, right.height, "and is as high as they are")
+		h.eq(size("audio").col, right.col, "the halves of the results line up with those of the library")
 	end)
 
 	it("hides and shows the thumbnail with p, and the lists take the whole width meanwhile", function()
 		ui.open()
-		h.ok(keys("results").p and keys("queue").p and keys("library").p)
+		h.ok(keys("results").p and keys("queue").p and keys("videos").p and keys("audio").p)
 		vim.api.nvim_set_current_win(pane("results").win)
 		vim.api.nvim_feedkeys("p", "x", false)
 		h.eq(nil, pane("preview"))
-		h.eq(4, #vim.api.nvim_tabpage_list_wins(ui._view().tab))
-		h.eq(vim.o.columns, size("results").width, "the lists take the whole width")
+		h.eq(5, #vim.api.nvim_tabpage_list_wins(ui._view().tab))
+		h.eq(vim.o.columns, size("results").width, "the results take the whole width")
+		near(size("videos").width, size("audio").width, "the library keeps its halves")
 		h.eq(true, ui.is_open())
 
 		vim.api.nvim_feedkeys("p", "x", false)
@@ -156,9 +168,10 @@ describe("the view", function()
 	it("carries the title and the keys of each pane in its window bar", function()
 		ui.open()
 		h.ok(winbar("results"):find("Results", 1, true))
-		h.ok(winbar("results"):find("D download", 1, true))
+		h.ok(winbar("results"):find("D download  A audio", 1, true))
 		h.ok(winbar("queue"):find("Downloads", 1, true))
-		h.ok(winbar("library"):find("Library", 1, true))
+		h.ok(winbar("videos"):find("Videos", 1, true))
+		h.ok(winbar("audio"):find("Audio", 1, true))
 		h.ok(winbar("prompt"):find("Search", 1, true))
 	end)
 
@@ -167,26 +180,32 @@ describe("the view", function()
 		vim.api.nvim_set_current_win(pane("results").win)
 		vim.cmd("wincmd j")
 		h.eq(pane("prompt").win, vim.api.nvim_get_current_win())
-		vim.cmd("wincmd k")
-		vim.cmd("wincmd k")
-		h.eq(pane("library").win, vim.api.nvim_get_current_win())
-		vim.cmd("wincmd k")
-		h.eq(pane("queue").win, vim.api.nvim_get_current_win())
+		vim.api.nvim_set_current_win(pane("results").win)
 		vim.cmd("wincmd l")
 		h.eq(pane("preview").win, vim.api.nvim_get_current_win())
-		vim.api.nvim_set_current_win(pane("queue").win)
+		vim.api.nvim_set_current_win(pane("results").win)
+		vim.cmd("wincmd k")
+		h.eq(pane("videos").win, vim.api.nvim_get_current_win())
+		vim.cmd("wincmd l")
+		h.eq(pane("audio").win, vim.api.nvim_get_current_win())
+		vim.cmd("wincmd k")
+		h.eq(pane("queue").win, vim.api.nvim_get_current_win())
 		ui.actions.cycle(1)
-		h.eq(pane("library").win, vim.api.nvim_get_current_win(), "Tab goes on to the next pane down")
+		h.eq(pane("videos").win, vim.api.nvim_get_current_win(), "Tab goes on to the next pane")
+		ui.actions.cycle(1)
+		h.eq(pane("audio").win, vim.api.nvim_get_current_win(), "from the videos to the audio")
 	end)
 
 	it("shares out the rows and the width again when the screen changes size", function()
 		ui.open()
-		local before = { queue = size("queue").height, library = size("library").height, results = size("results").height }
+		local before = { queue = size("queue").height, videos = size("videos").height, results = size("results").height }
 		vim.api.nvim_win_set_width(pane("preview").win, 10)
+		vim.api.nvim_win_set_width(pane("audio").win, 10)
 		vim.api.nvim_win_set_height(pane("results").win, 2)
 		ui.equalize()
-		near(size("results").width, size("preview").width, "the halves")
-		h.eq(before, { queue = size("queue").height, library = size("library").height, results = size("results").height })
+		near(size("results").width, size("preview").width, "the halves of the results")
+		near(size("videos").width, size("audio").width, "the halves of the library")
+		h.eq(before, { queue = size("queue").height, videos = size("videos").height, results = size("results").height })
 		h.eq(1, text_rows("prompt"), "the prompt shows one line")
 	end)
 
@@ -205,14 +224,14 @@ describe("the view", function()
 	it("closes with q, and when one of its panes is closed", function()
 		local tabs = #vim.api.nvim_list_tabpages()
 		ui.open()
-		for _, name in ipairs({ "results", "queue", "library", "preview" }) do
+		for _, name in ipairs({ "results", "queue", "videos", "audio", "preview" }) do
 			h.ok(keys(name).q, name .. " has q")
 		end
 		ui.close()
 		h.eq(tabs, #vim.api.nvim_list_tabpages())
 
 		ui.open()
-		vim.api.nvim_win_close(pane("library").win, true)
+		vim.api.nvim_win_close(pane("audio").win, true)
 		h.wait(function()
 			return not ui.is_open()
 		end, "the view to close")
@@ -245,12 +264,14 @@ describe("the view", function()
 
 	it("has the keys of each list", function()
 		ui.open()
-		h.ok(keys("results")["<CR>"] and keys("results").D and keys("results").s)
-		for _, name in ipairs({ "results", "queue", "library" }) do
+		h.ok(keys("results")["<CR>"] and keys("results").D and keys("results").A and keys("results").s)
+		for _, name in ipairs({ "results", "queue", "videos", "audio" }) do
 			h.eq(nil, keys(name)["/"], "/ searches the text of " .. name .. ", as in any buffer")
 		end
 		h.ok(keys("queue").x and keys("queue").r)
-		h.ok(keys("library")["<CR>"] and keys("library").x and keys("library").R)
+		for _, name in ipairs({ "videos", "audio" }) do
+			h.ok(keys(name)["<CR>"] and keys(name).x and keys(name).R, name)
+		end
 		h.eq(nil, keys("results").d, "d is left to Neovim")
 		local prompt_keys = {}
 		for _, map in ipairs(vim.api.nvim_buf_get_keymap(pane("prompt").buf, "i")) do
@@ -264,7 +285,7 @@ describe("empty lists", function()
 	it("show their note through the cursor line highlight", function()
 		fresh()
 		ui.open()
-		for _, name in ipairs({ "queue", "library" }) do
+		for _, name in ipairs({ "queue", "videos", "audio" }) do
 			local found
 			for _, extmark in ipairs(vim.api.nvim_buf_get_extmarks(pane(name).buf, -1, 0, -1, { details = true })) do
 				if extmark[4].virt_text_pos == "overlay" then
@@ -291,7 +312,7 @@ describe("the lists", function()
 			return (require("yt.queue").items[1] or {}).percent ~= nil
 		end, "the progress")
 		ui.render()
-		for _, line in ipairs({ lines("results")[1], lines("queue")[1], lines("library")[2] }) do
+		for _, line in ipairs({ lines("results")[1], lines("queue")[1], lines("videos")[2] }) do
 			h.eq(" ", line:sub(1, 1), "a margin before the column: " .. line)
 			h.eq(" ", line:sub(9, 9), line)
 			h.ok(line:sub(10, 10):match("%S"), line)
@@ -324,8 +345,9 @@ describe("keys from the options", function()
 		h.ok(keys("results").X and not keys("results").D, "X downloads instead of D")
 		h.ok(winbar("results"):find("X download", 1, true), winbar("results"))
 		h.ok(keys("queue").y and not keys("queue").x and not keys("queue").d, "the list of keys is replaced")
-		h.eq(nil, keys("library").x)
-		h.eq(nil, winbar("library"):find("delete", 1, true))
+		h.eq(nil, keys("videos").x)
+		h.eq(nil, keys("audio").x)
+		h.eq(nil, winbar("videos"):find("delete", 1, true))
 	end)
 end)
 
@@ -505,9 +527,10 @@ describe("downloads", function()
 		end, "the progress beside the download")
 
 		h.wait(function()
-			return #lines("library") == 2
+			return #lines("videos") == 2
 		end, "the library to list the download")
-		h.eq({ " " .. os.date("%Y-%m-%d"), "      0M Stub title" }, lines("library"))
+		h.eq({ " " .. os.date("%Y-%m-%d"), "      0M Stub title" }, lines("videos"))
+		h.eq({ "" }, lines("audio"), "a video is not listed with the audio")
 		h.eq("YtSaved", title_colour("results", 1), "a downloaded result is green")
 		h.eq({ "" }, lines("queue"))
 	end)
@@ -516,6 +539,10 @@ describe("downloads", function()
 		vim.env.YT_STUB_DELAY = "0.8"
 		ui.open()
 		type_query("git rebase")
+		-- The downloads take the whole width, so a window beside them makes them narrow.
+		vim.api.nvim_win_call(pane("queue").win, function()
+			vim.cmd("rightbelow vnew")
+		end)
 		vim.api.nvim_win_set_width(pane("queue").win, 24)
 		ui.actions.download()
 		h.wait(function()
@@ -550,9 +577,9 @@ describe("downloads", function()
 	it("in the library play from the file", function()
 		local path = h.touch(vim.fs.joinpath(config.options.download_dir, "2026", "12", "01", "Talk [aaaaaaaaaa1].mp4"))
 		ui.open()
-		h.eq({ " 2026-12-01", "      0M Talk" }, lines("library"))
-		vim.api.nvim_set_current_win(pane("library").win)
-		vim.api.nvim_win_set_cursor(pane("library").win, { 2, 0 })
+		h.eq({ " 2026-12-01", "      0M Talk" }, lines("videos"))
+		vim.api.nvim_set_current_win(pane("videos").win)
+		vim.api.nvim_win_set_cursor(pane("videos").win, { 2, 0 })
 		ui.actions.play()
 		h.wait(function()
 			return #h.read_lines(vim.env.YT_STUB_PLAYED) == 1
@@ -564,8 +591,8 @@ describe("downloads", function()
 	it("in the library are deleted once confirmed", function()
 		local path = h.touch(vim.fs.joinpath(config.options.download_dir, "2026", "12", "01", "Talk [aaaaaaaaaa1].mp4"))
 		ui.open()
-		vim.api.nvim_set_current_win(pane("library").win)
-		vim.api.nvim_win_set_cursor(pane("library").win, { 2, 0 })
+		vim.api.nvim_set_current_win(pane("videos").win)
+		vim.api.nvim_win_set_cursor(pane("videos").win, { 2, 0 })
 		local confirm = vim.fn.confirm
 		vim.fn.confirm = function()
 			return 2
@@ -594,5 +621,79 @@ describe("downloads", function()
 			virt_lines = virt_lines or extmark[4].virt_lines
 		end
 		h.eq("         ERROR: [youtube] Video unavailable", virt_lines[1][1][1])
+	end)
+end)
+
+describe("audio", function()
+	before_each(fresh)
+
+	it("starts with A in the results, is marked in the downloads, and ends up in the audio half", function()
+		vim.env.YT_STUB_DELAY = "0.3"
+		ui.open()
+		type_query("git rebase")
+		vim.cmd("stopinsert")
+		vim.api.nvim_set_current_win(pane("results").win)
+		vim.api.nvim_feedkeys("A", "x", false)
+		h.ok(lines("queue")[1]:match("^%s*%d*%%? audio Git rebase explained$"), lines("queue")[1])
+		h.eq("YtDownloading", title_colour("results", 1), "the result shows its audio download")
+		h.wait(function()
+			return #lines("audio") == 2
+		end, "the audio half to list the download")
+		h.eq({ " " .. os.date("%Y-%m-%d"), "      0M Stub title" }, lines("audio"))
+		h.eq({ "" }, lines("videos"), "the audio is not listed with the videos")
+		h.eq("YtSaved", title_colour("results", 1), "a result with its audio on disk is green")
+		local path = vim.fs.joinpath(library.target_dir(os.time(), "audio"), "Stub title [aaaaaaaaaa1].opus")
+		h.ok(h.exists(path), path)
+		h.ok(h.read_lines(vim.env.YT_STUB_CALLS)[2]:find("-f bestaudio -x --audio-format opus", 1, true), "the audio options are passed on")
+	end)
+
+	it("is listed only once its download has ended", function()
+		vim.env.YT_STUB_DELAY = "0.5"
+		ui.open()
+		type_query("git rebase")
+		ui.actions.download_audio()
+		-- yt-dlp writes the stream it downloaded first, and moves the audio out of it at the end.
+		local item = require("yt.queue").find("aaaaaaaaaa1", "audio")
+		h.touch(vim.fs.joinpath(item.dir, "Stub title [aaaaaaaaaa1].webm"))
+		ui.render()
+		h.eq({ "" }, lines("audio"), "the file of a running download is not listed")
+		h.eq("YtDownloading", title_colour("results", 1))
+		require("yt.queue").remove("aaaaaaaaaa1", "audio")
+	end)
+
+	it("and the video of the same result download side by side", function()
+		vim.env.YT_STUB_DELAY = "0.3"
+		ui.open()
+		type_query("git rebase")
+		ui.actions.download()
+		ui.actions.download_audio()
+		h.eq(2, #lines("queue"))
+		h.wait(function()
+			return #lines("videos") == 2 and #lines("audio") == 2
+		end, "both downloads")
+	end)
+
+	it("in the audio half plays from the file, and is deleted once confirmed", function()
+		local path = h.touch(vim.fs.joinpath(config.options.audio_dir, "2026", "12", "01", "Song [aaaaaaaaaa1].m4a"))
+		h.touch(vim.fs.joinpath(config.options.download_dir, "2026", "12", "01", "Song [aaaaaaaaaa1].mp4"))
+		ui.open()
+		h.eq({ " 2026-12-01", "      0M Song" }, lines("audio"))
+		vim.api.nvim_set_current_win(pane("audio").win)
+		vim.api.nvim_win_set_cursor(pane("audio").win, { 2, 0 })
+		ui.actions.play()
+		h.wait(function()
+			return #h.read_lines(vim.env.YT_STUB_PLAYED) == 1
+		end, "mpv to be started")
+		h.eq({ path }, h.read_lines(vim.env.YT_STUB_PLAYED), "the audio plays, not the video of the same id")
+
+		local confirm = vim.fn.confirm
+		vim.fn.confirm = function()
+			return 1
+		end
+		vim.api.nvim_feedkeys("x", "x", false)
+		vim.fn.confirm = confirm
+		h.eq(false, h.exists(path))
+		h.eq({ "" }, lines("audio"))
+		h.eq(2, #lines("videos"), "the video of the same id stays")
 	end)
 end)

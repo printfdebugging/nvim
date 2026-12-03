@@ -18,11 +18,16 @@ return {
 			results = 25,
 			-- Videos go here, each in a YYYY/MM/DD folder of the day it was fetched.
 			download_dir = "~/drive/data/videos/youtube",
+			-- Audio goes here, in dated folders the same way.
+			audio_dir = "~/drive/data/audio/youtube",
 			dated_folders = true,
 			parallel_downloads = 1,
 			-- No cookies: YouTube sees no account.
 			cookies = nil,
 			download_args = {},
+			-- The best audio stream, Opus on YouTube, moved into an .opus file without encoding it
+			-- again, with the title and the channel in its tags.
+			audio_args = { "-f", "bestaudio", "-x", "--audio-format", "opus", "--embed-metadata" },
 			-- Thumbnails, next to the videos. The library does not list this folder.
 			thumbnail_dir = "~/drive/data/videos/youtube/thumbnails",
 			grey_thumbnails = true,
@@ -39,7 +44,7 @@ return {
 			},
 			-- Each action takes one key, a list of keys, or false for none.
 			keys = {
-				-- In the results, the downloads, the library and the thumbnail.
+				-- In the results, the downloads, the videos, the audio and the thumbnail.
 				lists = {
 					search = "s",
 					next_pane = "<Tab>",
@@ -59,12 +64,14 @@ return {
 				results = {
 					play = "<CR>",
 					download = "D",
+					download_audio = "A",
 					more = "r",
 				},
 				downloads = {
 					remove = { "x", "d" },
 					retry = "r",
 				},
+				-- In both halves of the library: the videos and the audio.
 				library = {
 					play = "<CR>",
 					delete = "x",

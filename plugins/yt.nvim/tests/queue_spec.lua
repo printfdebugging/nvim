@@ -150,6 +150,40 @@ describe("the download queue", function()
 		h.eq([[a\b 'q' !x]], echoed.stdout)
 	end)
 
+	it("downloads the audio of a video into the audio folder, beside its video", function()
+		h.ok(queue.add(result("aaaaaaaaaa1", "Song"), "audio"))
+		h.ok(queue.add(result("aaaaaaaaaa1", "Song")))
+		h.eq({ "audio", "video" }, { queue.items[1].kind, queue.items[2].kind })
+		h.eq({ false, "already in the queue" }, { queue.add(result("aaaaaaaaaa1"), "audio") })
+		h.wait(function()
+			return #queue.items == 0
+		end, "both downloads")
+		h.ok(h.exists(vim.fs.joinpath(library.target_dir(os.time(), "audio"), "Stub title [aaaaaaaaaa1].opus")))
+		h.ok(h.exists(vim.fs.joinpath(library.target_dir(os.time()), "Stub title [aaaaaaaaaa1].mp4")))
+		h.eq({ "Saved the audio of Song", "Saved Song" }, h.notes)
+		h.eq({ false, "already downloaded" }, { queue.add(result("aaaaaaaaaa1"), "audio") })
+	end)
+
+	it("counts a download that ended with an error as failed, even when it left a file", function()
+		vim.env.YT_STUB_EXIT = "1"
+		queue.add(result("aaaaaaaaaa1"), "audio")
+		h.wait(function()
+			return queue.items[1].state == "failed"
+		end, "the failure")
+		h.eq("yt-dlp stopped with code 1", queue.items[1].error)
+		h.eq({}, h.notes, "nothing is reported as saved")
+	end)
+
+	it("takes out the audio of a video and leaves its video", function()
+		vim.env.YT_STUB_DELAY = "1"
+		queue.add(result("aaaaaaaaaa1"))
+		queue.add(result("aaaaaaaaaa1"), "audio")
+		queue.remove("aaaaaaaaaa1", "audio")
+		h.eq(1, #queue.items)
+		h.eq("video", queue.items[1].kind)
+		queue.remove("aaaaaaaaaa1")
+	end)
+
 	it("downloads a video added again right after it was taken out", function()
 		vim.env.YT_STUB_DELAY = "0.3"
 		queue.add(result("aaaaaaaaaa1"))
@@ -203,6 +237,16 @@ describe("after a restart, the queue", function()
 		queue.load()
 		h.eq("failed", queue.items[1].state)
 		h.eq("the download stopped while Neovim was closed, and left no video", queue.items[1].error)
+	end)
+
+	it("reads a download saved without a kind as a video", function()
+		vim.fn.mkdir(config.options.state_dir, "p")
+		local file = assert(io.open(queue.file(), "w"))
+		file:write(vim.json.encode({ items = { { id = "aaaaaaaaaa1", title = "Old", state = "failed", error = "x" } } }))
+		file:close()
+		queue.load()
+		h.eq("video", queue.items[1].kind)
+		h.ok(queue.find("aaaaaaaaaa1"))
 	end)
 
 	it("starts the downloads that were waiting", function()

@@ -95,6 +95,15 @@ describe("the download folder", function()
 		h.eq("Newer", videos[1].title)
 	end)
 
+	it("keeps the audio apart, in a folder of its own", function()
+		local options = require("yt.config").options
+		h.touch(vim.fs.joinpath(options.download_dir, "2026", "12", "02", "Talk [aaaaaaaaaa1].mp4"))
+		h.touch(vim.fs.joinpath(options.audio_dir, "2026", "12", "01", "Song [bbbbbbbbbb2].m4a"))
+		h.eq({ "aaaaaaaaaa1" }, vim.tbl_keys(library.by_id()))
+		h.eq({ "bbbbbbbbbb2" }, vim.tbl_keys(library.by_id("audio")))
+		h.eq("2026-12-01", library.scan("audio")[1].day)
+	end)
+
 	it("is empty when it does not exist", function()
 		h.eq({}, library.scan())
 	end)
@@ -103,6 +112,7 @@ describe("the download folder", function()
 		local root = require("yt.config").options.download_dir
 		local time = os.time({ year = 2026, month = 3, day = 7, hour = 12 })
 		h.eq(vim.fs.joinpath(root, "2026", "03", "07"), library.target_dir(time))
+		h.eq(vim.fs.joinpath(require("yt.config").options.audio_dir, "2026", "03", "07"), library.target_dir(time, "audio"))
 		require("yt.config").options.dated_folders = false
 		h.eq(root, library.target_dir(time))
 	end)

@@ -19,6 +19,11 @@ function M.check()
 			vim.health.error(("%s is not installed. It is needed for %s."):format(command, entry[2]))
 		end
 	end
+	if vim.fn.executable("ffmpeg") == 1 then
+		vim.health.ok("ffmpeg, for audio downloads")
+	else
+		vim.health.warn("ffmpeg is not installed. yt-dlp needs it to save audio in a file of its own.")
+	end
 	if vim.fn.executable("sh") ~= 1 then
 		vim.health.error("sh is not installed. Downloads run in it.")
 	end
@@ -36,7 +41,7 @@ function M.check()
 			vim.health.warn("The cookies file cannot be read: " .. config.cookies)
 		end
 	end
-	for _, entry in ipairs({ { "download_dir", "downloads" }, { "thumbnail_dir", "thumbnails" }, { "state_dir", "the queue and the last search" } }) do
+	for _, entry in ipairs({ { "download_dir", "videos" }, { "audio_dir", "audio" }, { "thumbnail_dir", "thumbnails" }, { "state_dir", "the queue and the last search" } }) do
 		local dir = config[entry[1]]
 		vim.fn.mkdir(dir, "p")
 		if vim.fn.filewritable(dir) == 2 then

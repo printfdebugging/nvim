@@ -7,7 +7,10 @@
 #   YT_STUB_NO_MORE          a search for a later page finds nothing
 # A search for a later page, with --playlist-items 26-50, makes up one video for each place, with
 # the id more0000026 and so on. The first place repeats a video of the first page.
-# A download prints three progress lines, then makes an empty file named the way --output says.
+# A download prints three progress lines, then makes an empty file named the way --output says. The
+# file ends in .m4a when -f asks for the best audio, in the format --audio-format names when there
+# is one, and in .mp4 otherwise.
+#   YT_STUB_EXIT             the code the download ends with, after it made its file (0)
 
 [ -n "$YT_STUB_CALLS" ] && printf '%s\n' "$*" >>"$YT_STUB_CALLS"
 
@@ -23,10 +26,12 @@ if [ -n "$YT_STUB_FAIL" ]; then
     exit 1
 fi
 
-output="" url="" search="" items=""
+output="" url="" search="" items="" extension="mp4"
 while [ $# -gt 0 ]; do
     case "$1" in
     --output) output="$2"; shift ;;
+    -f) case "$2" in bestaudio*) [ "$extension" = mp4 ] && extension="m4a" ;; esac; shift ;;
+    --audio-format) extension="$2"; shift ;;
     --playlist-items) items="$2"; shift ;;
     ytsearch*) search="$1" ;;
     https://*) url="$1" ;;
@@ -58,6 +63,7 @@ for percent in 10.0 55.5 100.0; do
     echo "[download]  $percent% of ~  12.00MiB at    2.00MiB/s ETA 00:05"
     sleep "${YT_STUB_DELAY:-0.05}"
 done
-file="$(printf '%s' "$output" | sed "s/%(title)s/Stub title/; s/%(id)s/$id/; s/%(ext)s/mp4/")"
+file="$(printf '%s' "$output" | sed "s/%(title)s/Stub title/; s/%(id)s/$id/; s/%(ext)s/$extension/")"
 mkdir -p "$(dirname "$file")"
 : >"$file"
+exit "${YT_STUB_EXIT:-0}"

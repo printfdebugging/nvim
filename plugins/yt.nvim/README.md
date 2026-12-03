@@ -14,15 +14,16 @@
 ![thumbnail-preview-screenshot](assets/thumbnail-preview-screenshot.png)
 
 Use YouTube for what you went there for, without its feed. yt.nvim searches
-YouTube from Neovim, downloads the videos you choose, and keeps them in a library
-on disk to watch from there.
+YouTube from Neovim, downloads the videos you choose, or their audio alone, and
+keeps them in a library on disk to watch or listen to from there.
 
 - **No feed.** There are no recommendations, no "up next" and no trending list.
   You see what you searched for, one page at a time, and more only when you ask
   for it.
-- **Download first.** Videos go into a download queue, which keeps running when
-  Neovim closes and picks up again when it opens. They land in a library,
-  grouped by the day they were fetched.
+- **Download first.** Videos and audio go into a download queue, which keeps
+  running when Neovim closes and picks up again when it opens. They land in a
+  library, grouped by the day they were fetched. Audio has a folder of its own,
+  so it can grow into a music collection.
 - **Calm by design.** Thumbnails are grey by default, and playing a video opens
   your player outside Neovim, with nothing queued after it.
 - **No account.** It sends no cookies and needs no API key. yt-dlp does the
@@ -32,30 +33,32 @@ For a quick search and play in a picker, without downloads, see
 [youtube.nvim](https://github.com/benomahony/youtube.nvim).
 
 ```
- Downloads  1     x remove  r retry | Preview
-    42% Interactive re... of 120MiB |
+ Downloads  2                            x remove  r retry  s search
+    42% Interactive rebase                         of 120MiB at 2MiB/s
+        audio Lecture on sorting
+ Videos  3      <CR> play  x delete | Audio  1    <CR> play  x delete
+ 2026-12-02                         | 2026-12-01
+     41M Git bisect in practice     |      4M Lecture on recursion
                                     |
- Library  3          <CR> play  x   |
-2026-12-02                          |       grey thumbnail
-    41M Git bisect in practice      |
+ Results  25  <CR> play  D downl... | Preview
+   12:34 Git rebase explained       |
+    8:02 Interactive rebase         |       grey thumbnail
+    5:10 Rebase vs merge            |
                                     |
- Results  25   <CR> play  D down... |
-  12:34 Git rebase explained        |
-   8:02 Interactive rebase          |
-   5:10 Rebase vs merge             |
-                                    |
- Search                             |
-> git rebase                   1/25 |
+ Search
+> git rebase                                                    1/25
 ```
 
-`:Yt` opens a tab of its own. One column holds, from the top, the download
-queue, the videos already downloaded (grouped by the day they were fetched), the
-results, and a one line search prompt. The thumbnail of the selected video fills
-the right half, and `p` hides it, so the lists take the whole width, or shows it
-again. Each line starts with the length of a result, how far a download has
-got, or the size of a video on disk, so the titles of all three lists line up.
-The colour of a title tells the state of its video: green on disk, yellow
-downloading, dimmed waiting to download, red failed.
+`:Yt` opens a tab of its own. From the top, it holds the download queue, the
+library, the results, and a one line search prompt. The library has two halves:
+the videos already downloaded on the left and the audio on the right, each
+grouped by the day it was fetched. The thumbnail of the selected video, result
+or download takes the right half of the results, and `p` hides it, so the
+results take the whole width, or shows it again. Each line starts with the
+length of a result, how far a download has got, or the size of a file on disk,
+so the titles of all the lists line up. The colour of a title tells the state of
+its download: green on disk, yellow downloading, dimmed waiting to download, red
+failed. A result is green when its video or its audio is on disk.
 
 The panes are ordinary windows. The cursor moves between them with `Ctrl-w` and
 the usual keys, and each list has keys of its own, shown in its window bar.
@@ -85,6 +88,8 @@ the usual keys, and each list has keys of its own, shown in its window bar.
   image module, in a terminal with the kitty graphics protocol, such as kitty,
   Ghostty, WezTerm or st with the graphics patch. Without them everything else
   works, and the preview stays empty.
+
+Audio downloads also need ffmpeg, which moves the audio into its own file.
 
 `:checkhealth yt` checks all of these.
 
@@ -119,17 +124,18 @@ searches and comes back to the results, and Esc comes back without searching.
 | Search | `Ctrl-n`, `Ctrl-p`, `Down`, `Up` | Moves through the results |
 | Results | `Enter` | Plays the result under the cursor |
 | Results | `r` | Fetches the next page of results and adds it to the end of the list |
-| Results | `D` | Downloads the result under the cursor. It shows in the downloads, and in the library once it is on disk |
+| Results | `D` | Downloads the video of the result under the cursor. It shows in the downloads, and in the videos once it is on disk |
+| Results | `A` | Downloads the audio alone. It shows in the downloads, marked audio, and in the audio once it is on disk |
 | Downloads | `x` or `d` | Takes the download out of the queue, and stops it |
 | Downloads | `r` | Tries a failed download again |
-| Library | `Enter` | Plays the video |
-| Library | `x` | Deletes the video, once confirmed |
-| Library | `R` | Reads the download folder again |
-| Lists | `p` | Hides the thumbnail, or shows it again |
+| Videos, Audio | `Enter` | Plays the file |
+| Videos, Audio | `x` | Deletes the file, once confirmed |
+| Videos, Audio | `R` | Reads the download folders again |
+| Lists | `p` | Hides the thumbnail in the results, or shows it again |
 | Lists | `Tab`, `Shift-Tab` | Goes to the next or the previous pane |
 | Lists | `q` | Closes the view |
 
-A video that is already downloaded plays from disk. Closing the thumbnail hides
+A result whose video is already downloaded plays from disk. Closing the thumbnail hides
 it, and closing any other pane closes the whole view.
 
 ## Options
@@ -140,17 +146,24 @@ These are the defaults:
 require("yt").setup({
 	-- How many results one search returns, and how many r in the results adds.
 	results = 25,
-	-- Where downloads are saved. With dated_folders, each download goes in a YYYY/MM/DD folder
+	-- Where videos are saved. With dated_folders, each download goes in a YYYY/MM/DD folder
 	-- under it, named after the day it was fetched.
 	download_dir = "~/Videos/Youtube",
+	-- Where audio is saved, in dated folders the same way.
+	audio_dir = "~/Music/Youtube",
 	dated_folders = true,
 	-- How many downloads run at the same time. The rest wait in the queue.
 	parallel_downloads = 1,
 	-- A cookies.txt file for yt-dlp, or nil for none. A command that fails with the cookies is
 	-- tried once more without them.
 	cookies = nil,
-	-- Extra arguments for every download, such as { "-f", "bestvideo[height<=1080]+bestaudio" }.
+	-- Extra arguments for every video download, such as
+	-- { "-f", "bestvideo[height<=1080]+bestaudio" }.
 	download_args = {},
+	-- The arguments for every audio download. The default takes the best audio stream, which on
+	-- YouTube is Opus, and moves it into an .opus file without encoding it again. The title and
+	-- the channel go into its tags.
+	audio_args = { "-f", "bestaudio", "-x", "--audio-format", "opus", "--embed-metadata" },
 	-- Thumbnails are kept here, one PNG file for each video. With grey_thumbnails, they are grey.
 	thumbnail_dir = vim.fn.stdpath("cache") .. "/yt.nvim/thumbnails",
 	grey_thumbnails = true,
@@ -173,7 +186,7 @@ require("yt").setup({
 	-- The keys of each pane. Each action takes one key, a list of keys, or false for none. A list
 	-- replaces the default list. The window bar of each pane shows the first key of each action.
 	keys = {
-		-- In the results, the downloads, the library and the thumbnail, in normal mode.
+		-- In the results, the downloads, the videos, the audio and the thumbnail, in normal mode.
 		lists = {
 			-- Go to the search prompt. / is left to Neovim, to search the text of a list.
 			search = "s",
@@ -195,17 +208,19 @@ require("yt").setup({
 		},
 		results = {
 			play = "<CR>",
-			download = "D", -- add to the downloads
+			download = "D", -- add the video to the downloads
+			download_audio = "A", -- add the audio alone to the downloads
 			more = "r", -- add the next page of results to the end
 		},
 		downloads = {
 			remove = { "x", "d" }, -- take out of the queue, and stop the download
 			retry = "r", -- try a failed download again
 		},
+		-- In both halves of the library: the videos and the audio.
 		library = {
 			play = "<CR>",
 			delete = "x", -- delete the file, once confirmed
-			reload = "R", -- read the download folder again
+			reload = "R", -- read the download folders again
 		},
 	},
 })
@@ -219,8 +234,13 @@ The colours of the titles are `YtSaved`, `YtDownloading`, `YtQueued` and
 
 - Use one Neovim at a time for the queue. Two Neovims with the view open each
   keep their own copy of the queue and write it over the other's.
-- `download_args` must not change where yt-dlp saves (`-o`, `-P`). The plugin
-  finds a finished download by the name it gave it.
+- `download_args` and `audio_args` must not change where yt-dlp saves (`-o`,
+  `-P`). The plugin finds a finished download by the name it gave it.
+- Audio is saved as Opus, the best stream YouTube has, in an `.opus` file. It
+  plays in mpv, VLC and most players on Linux, macOS and Windows, but not in
+  Apple's Music app. For that, set `audio_args` to
+  `{ "-f", "bestaudio[ext=m4a]/bestaudio", "--embed-metadata" }`, which saves
+  YouTube's AAC stream in an `.m4a` file instead.
 - It has been tested on Linux. On other systems, following a download after a
   restart uses `ps`, which has not been tried.
 

@@ -1,4 +1,5 @@
--- The downloaded videos on disk, and the small text formats that yt-dlp and the windows use.
+-- The downloads on disk, and the small text formats that yt-dlp and the windows use. A download is
+-- of one of two kinds: "video" is saved under download_dir, and "audio" under audio_dir.
 
 local config = require("yt.config")
 
@@ -44,11 +45,19 @@ local function digits(name, count)
 	return #name == count and name:match("^%d+$") ~= nil
 end
 
--- Returns every downloaded video, newest first. Each has its id, title, path, size in bytes and the
--- day it belongs to as YYYY-MM-DD: the dated folder it is in, or the day it was last changed for a
--- file directly in the download folder.
-function M.scan(root)
-	root = root or config.options.download_dir
+-- Returns the folder the downloads of a kind are saved in. A kind that is not "audio" is "video".
+function M.root(kind)
+	if kind == "audio" then
+		return config.options.audio_dir
+	end
+	return config.options.download_dir
+end
+
+-- Returns every download of a kind, newest first. Each has its id, title, path, size in bytes and
+-- the day it belongs to as YYYY-MM-DD: the dated folder it is in, or the day it was last changed
+-- for a file directly in the download folder. Without a kind, the videos are read.
+function M.scan(kind)
+	local root = M.root(kind)
 	local directories = { { path = root } }
 	for _, year in ipairs(entries(root)) do
 		if digits(year.name, 4) and is_directory(vim.fs.joinpath(root, year.name)) then
@@ -101,18 +110,18 @@ function M.scan(root)
 	return videos
 end
 
--- Returns the downloaded videos keyed by id.
-function M.by_id(root)
+-- Returns the downloads of a kind keyed by id.
+function M.by_id(kind)
 	local found = {}
-	for _, video in ipairs(M.scan(root)) do
+	for _, video in ipairs(M.scan(kind)) do
 		found[video.id] = video
 	end
 	return found
 end
 
--- Returns the folder a download started at the given time goes in.
-function M.target_dir(time)
-	local root = config.options.download_dir
+-- Returns the folder a download of the kind, started at the given time, goes in.
+function M.target_dir(time, kind)
+	local root = M.root(kind)
 	if not config.options.dated_folders then
 		return root
 	end
@@ -154,7 +163,7 @@ function M.format_size(bytes)
 	return ("%dM"):format(math.floor(bytes / 1024 ^ 2 + 0.5))
 end
 
--- Deletes a downloaded video. Returns true, or nothing and the reason.
+-- Deletes a download. Returns true, or nothing and the reason.
 function M.delete(path)
 	local ok, err = vim.uv.fs_unlink(path)
 	if not ok then

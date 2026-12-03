@@ -1,7 +1,8 @@
--- The view: a tab of its own. One column holds, from the top, the download queue, the downloaded
--- videos, the results and a one line search prompt. The thumbnail of the selected video fills the
--- right half, and p shows or hides it. They are ordinary windows, so the cursor moves between them
--- the way it moves between any splits, and each list has keys of its own.
+-- The view: a tab of its own. From the top, it holds the download queue, the library, the results
+-- and a one line search prompt. The library is split in two halves: the downloaded videos on the
+-- left and the downloaded audio on the right. The thumbnail of the selected video takes the right
+-- half of the results, and p shows or hides it. They are ordinary windows, so the cursor moves
+-- between them the way it moves between any splits, and each list has keys of its own.
 
 local config = require("yt.config")
 local image = require("yt.image")
@@ -20,29 +21,35 @@ local namespace = vim.api.nvim_create_namespace("yt")
 -- read then from the choice saved in the last session.
 M.state = { query = nil, results = {}, selected = 1, searching = false, loading_more = false, message = nil, loaded_last = false, show_preview = nil }
 
--- The open view, or nil: its tab, each pane as { win, buf }, and what each line of the queue and
--- the library stands for.
+-- The open view, or nil: its tab, each pane as { win, buf }, what each line of the queue stands
+-- for, and the two halves of the library as shelves.
 local view = nil
 
 -- The panes Tab moves through, in order.
-M.focus_order = { "queue", "library", "results", "prompt" }
+M.focus_order = { "queue", "videos", "audio", "results", "prompt" }
 
-local titles = { preview = "Preview", results = "Results", prompt = "Search", queue = "Downloads", library = "Library" }
+-- The two halves of the library, from left to right, and the kind of download each lists.
+local shelf_names = { "videos", "audio" }
+local shelf_kinds = { videos = "video", audio = "audio" }
+
+local titles = { preview = "Preview", results = "Results", prompt = "Search", queue = "Downloads", videos = "Videos", audio = "Audio" }
 
 -- What each action is called in the window bar of its pane, in the order the bar lists them.
 local hint_order = {
 	results = {
 		{ "results", "play", "play" },
 		{ "results", "download", "download" },
+		{ "results", "download_audio", "audio" },
 		{ "results", "more", "more" },
 		{ "lists", "search", "search" },
 		{ "lists", "toggle_preview", "preview" },
 	},
 	prompt = { { "prompt", "submit", "search" }, { "prompt", "cancel", "back" }, { "prompt", "next", "next" }, { "prompt", "previous", "previous" } },
 	queue = { { "downloads", "remove", "remove" }, { "downloads", "retry", "retry" }, { "lists", "search", "search" } },
-	library = { { "library", "play", "play" }, { "library", "delete", "delete" }, { "library", "reload", "reload" }, { "lists", "search", "search" } },
+	videos = { { "library", "play", "play" }, { "library", "delete", "delete" }, { "library", "reload", "reload" }, { "lists", "search", "search" } },
 	preview = {},
 }
+hint_order.audio = hint_order.videos
 
 -- The keys of a pane, as its window bar shows them: the first key of each action and its name.
 local function hint(name)
@@ -128,6 +135,12 @@ local function pane_of(win)
 	end
 end
 
+-- The download a line of the queue stands for.
+local function queue_item(line)
+	local entry = view.queue_lines[line]
+	return entry and queue.find(entry.id, entry.kind)
+end
+
 -- The thing the preview shows: the line under the cursor in the queue or the library when the
 -- cursor is there, and the selected result otherwise.
 local function current()
@@ -136,11 +149,9 @@ local function current()
 	end
 	local name = pane_of(vim.api.nvim_get_current_win())
 	if name == "queue" then
-		local line = vim.api.nvim_win_get_cursor(view.panes.queue.win)[1]
-		return queue.find(view.queue_lines[line] or "")
-	elseif name == "library" then
-		local line = vim.api.nvim_win_get_cursor(view.panes.library.win)[1]
-		return view.library_lines[line]
+		return queue_item(vim.api.nvim_win_get_cursor(view.panes.queue.win)[1])
+	elseif shelf_kinds[name] then
+		return view.shelves[name].lines[vim.api.nvim_win_get_cursor(view.panes[name].win)[1]]
 	end
 	return M.state.results[M.state.selected]
 end
@@ -151,10 +162,10 @@ M.current = current
 local function neighbours()
 	local ids = {}
 	local name = pane_of(vim.api.nvim_get_current_win())
-	if name == "library" then
-		local line = vim.api.nvim_win_get_cursor(view.panes.library.win)[1]
+	if shelf_kinds[name] then
+		local line = vim.api.nvim_win_get_cursor(view.panes[name].win)[1]
 		for offset = -3, 3 do
-			local video = view.library_lines[line + offset]
+			local video = view.shelves[name].lines[line + offset]
 			if video then
 				ids[#ids + 1] = video.id
 			end
@@ -226,21 +237,26 @@ function M.update_preview()
 	end, 30)
 end
 
--- The highlight group of a title, by the state of its video: on disk, downloading, waiting,
--- failed, or nothing for a video that is in none of them.
-local function title_group(id, downloaded)
-	if downloaded and downloaded[id] then
+-- The highlight group of a download in the queue, by its state.
+local state_groups = { downloading = "YtDownloading", waiting = "YtQueued", failed = "YtFailed" }
+
+-- Which state a result shows when its video and its audio are both in the queue.
+local state_rank = { downloading = 3, waiting = 2, failed = 1 }
+
+-- The highlight group of the title of a result: on disk as a video or as audio, else the state of
+-- the download that has got furthest, or nothing for a result that is in none of them.
+local function result_group(id)
+	if view.shelves.videos.by_id[id] or view.shelves.audio.by_id[id] then
 		return "YtSaved"
 	end
-	local item = queue.find(id)
-	if not item then
-		return nil
-	elseif item.state == "downloading" then
-		return "YtDownloading"
-	elseif item.state == "failed" then
-		return "YtFailed"
+	local best
+	for _, kind in ipairs({ "video", "audio" }) do
+		local item = queue.find(id, kind)
+		if item and (not best or state_rank[item.state] > state_rank[best.state]) then
+			best = item
+		end
 	end
-	return "YtQueued"
+	return best and state_groups[best.state]
 end
 
 local function render_results()
@@ -268,7 +284,7 @@ local function render_results()
 	local lines, groups = {}, {}
 	for index, result in ipairs(state.results) do
 		local duration = result.live and "live" or library.format_duration(result.duration)
-		groups[index] = title_group(result.id, view.downloaded)
+		groups[index] = result_group(result.id)
 		lines[index] = list_line(duration, result.title)
 	end
 	set_lines(buf, lines)
@@ -338,6 +354,9 @@ local function empty_note(text)
 	return { virt_text = { { margin .. text, "YtDim" } }, virt_text_pos = "overlay", hl_mode = "combine" }
 end
 
+-- The label before the title of an audio download in the queue.
+local audio_label = "audio "
+
 local function render_queue()
 	local pane = view.panes.queue
 	vim.api.nvim_buf_clear_namespace(pane.buf, namespace, 0, -1)
@@ -346,16 +365,17 @@ local function render_queue()
 	local lines, details = {}, {}
 	for index, item in ipairs(queue.items) do
 		local percent = item.state == "downloading" and ("%d%%"):format(math.floor(item.percent or 0)) or ""
+		local label = item.kind == "audio" and audio_label or ""
 		-- The title stops one space short of the progress, and is cut with "..." where it would
 		-- run into it.
-		local room = width - title_start
+		local room = width - title_start - #label
 		local detail = item.state == "downloading" and item.detail ~= "" and item.detail or nil
 		if detail and room - vim.fn.strdisplaywidth(detail) - 1 >= least_title then
 			room = room - vim.fn.strdisplaywidth(detail) - 1
 			details[index] = detail
 		end
-		lines[index] = list_line(percent, fit(item.title or item.id, room))
-		view.queue_lines[index] = item.id
+		lines[index] = list_line(percent, label .. fit(item.title or item.id, room))
+		view.queue_lines[index] = { id = item.id, kind = item.kind }
 	end
 	set_lines(pane.buf, lines)
 	for index, item in ipairs(queue.items) do
@@ -371,7 +391,12 @@ local function render_queue()
 			extmark.virt_lines = { { { (" "):rep(title_start) .. item.error, "YtFailed" } } }
 		end
 		vim.api.nvim_buf_set_extmark(pane.buf, namespace, index - 1, column_start, extmark)
-		vim.api.nvim_buf_set_extmark(pane.buf, namespace, index - 1, title_start, { end_col = #lines[index], hl_group = title_group(item.id) })
+		local label_end = title_start
+		if item.kind == "audio" then
+			label_end = title_start + #audio_label
+			vim.api.nvim_buf_set_extmark(pane.buf, namespace, index - 1, title_start, { end_col = label_end, hl_group = "YtDim" })
+		end
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, index - 1, label_end, { end_col = #lines[index], hl_group = state_groups[item.state] })
 	end
 	if #lines == 0 then
 		vim.api.nvim_buf_set_extmark(pane.buf, namespace, 0, 0, empty_note("Nothing to download"))
@@ -379,37 +404,51 @@ local function render_queue()
 	set_title("queue", #queue.items)
 end
 
-local function render_library()
-	local pane = view.panes.library
+-- Lists one half of the library: the files of its kind, grouped by day.
+local function render_shelf(name)
+	local pane = view.panes[name]
+	local shelf = view.shelves[name]
 	vim.api.nvim_buf_clear_namespace(pane.buf, namespace, 0, -1)
 	-- The download folder is read here only, and the results take their saved marks from this read.
-	view.videos = library.scan()
-	view.downloaded = {}
-	for _, video in ipairs(view.videos) do
-		view.downloaded[video.id] = video
+	-- A download that still runs can have a whole file on disk already, such as the audio before
+	-- yt-dlp moves it into a file of its own, so its file is listed once the download has ended.
+	shelf.items = {}
+	shelf.by_id = {}
+	for _, video in ipairs(library.scan(shelf_kinds[name])) do
+		local item = queue.find(video.id, shelf_kinds[name])
+		if not (item and item.state == "downloading") then
+			shelf.items[#shelf.items + 1] = video
+			shelf.by_id[video.id] = video
+		end
 	end
-	view.library_lines = {}
+	shelf.lines = {}
 	local lines, days, day = {}, {}, nil
-	for _, video in ipairs(view.videos) do
+	for _, video in ipairs(shelf.items) do
 		if video.day ~= day then
 			day = video.day
 			lines[#lines + 1] = margin .. day
 			days[#days + 1] = #lines
 		end
 		lines[#lines + 1] = list_line(library.format_size(video.size), video.title)
-		view.library_lines[#lines] = video
+		shelf.lines[#lines] = video
 	end
 	set_lines(pane.buf, lines)
 	for _, line in ipairs(days) do
 		vim.api.nvim_buf_set_extmark(pane.buf, namespace, line - 1, 0, { line_hl_group = "YtDay" })
 	end
-	for line in pairs(view.library_lines) do
+	for line in pairs(shelf.lines) do
 		vim.api.nvim_buf_set_extmark(pane.buf, namespace, line - 1, column_start, { end_col = title_start - 1, hl_group = "YtDim" })
 	end
 	if #lines == 0 then
-		vim.api.nvim_buf_set_extmark(pane.buf, namespace, 0, 0, empty_note("No downloads yet"))
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, 0, 0, empty_note(name == "audio" and "No audio yet" or "No videos yet"))
 	end
-	set_title("library", #view.videos)
+	set_title(name, #shelf.items)
+end
+
+local function render_library()
+	for _, name in ipairs(shelf_names) do
+		render_shelf(name)
+	end
 end
 
 function M.render()
@@ -562,14 +601,17 @@ function M.actions.move(step)
 	M.update_preview()
 end
 
--- Plays a result or a downloaded video. A video on disk plays from there.
+-- Plays a result, or a file of the library. A result whose video is on disk plays from there.
 function M.actions.play(target)
 	target = target or current()
 	if not target or not target.id then
 		return
 	end
-	local video = library.by_id()[target.id]
-	local source = video and video.path or target.url or ("https://www.youtube.com/watch?v=" .. target.id)
+	local source = target.path
+	if not source then
+		local video = library.by_id("video")[target.id]
+		source = video and video.path or target.url or ("https://www.youtube.com/watch?v=" .. target.id)
+	end
 	local ok, err = pcall(vim.system, { config.options.commands.player, source }, { detach = true, stdout = false, stderr = false })
 	if not ok then
 		vim.notify("Could not start " .. config.options.commands.player .. ": " .. tostring(err), vim.log.levels.ERROR, { title = "yt" })
@@ -581,30 +623,35 @@ function M.actions.play(target)
 	end
 end
 
-function M.actions.download(target)
+-- Adds a result to the downloads: its video, or with the kind "audio", its audio alone.
+function M.actions.download(target, kind)
 	target = target or M.state.results[M.state.selected]
 	if not target then
 		return
 	end
-	local added, reason = queue.add(target)
+	local added, reason = queue.add(target, kind)
 	if not added then
-		vim.notify((target.title or target.id) .. ": " .. reason, vim.log.levels.INFO, { title = "yt" })
+		local what = kind == "audio" and "the audio of " or ""
+		vim.notify(what .. (target.title or target.id) .. ": " .. reason, vim.log.levels.INFO, { title = "yt" })
 	end
 	M.render()
+end
+
+function M.actions.download_audio(target)
+	M.actions.download(target, "audio")
 end
 
 local function queue_item_under_cursor()
 	if not view then
 		return nil
 	end
-	local line = vim.api.nvim_win_get_cursor(view.panes.queue.win)[1]
-	return queue.find(view.queue_lines[line] or "")
+	return queue_item(vim.api.nvim_win_get_cursor(view.panes.queue.win)[1])
 end
 
 function M.actions.cancel()
 	local item = queue_item_under_cursor()
 	if item then
-		queue.remove(item.id)
+		queue.remove(item.id, item.kind)
 		M.render()
 	end
 end
@@ -612,17 +659,22 @@ end
 function M.actions.retry()
 	local item = queue_item_under_cursor()
 	if item then
-		queue.retry(item.id)
+		queue.retry(item.id, item.kind)
 		M.render()
 	end
 end
 
--- Deletes the video under the cursor in the library, once it is confirmed.
-function M.actions.delete()
+-- Deletes the file under the cursor in a half of the library, once it is confirmed. The half is
+-- the one the cursor is in when none is given.
+function M.actions.delete(name)
 	if not view then
 		return
 	end
-	local video = view.library_lines[vim.api.nvim_win_get_cursor(view.panes.library.win)[1]]
+	name = name or pane_of(vim.api.nvim_get_current_win())
+	if not shelf_kinds[name] then
+		return
+	end
+	local video = view.shelves[name].lines[vim.api.nvim_win_get_cursor(view.panes[name].win)[1]]
 	if not video then
 		return
 	end
@@ -692,7 +744,7 @@ local function set_keymaps()
 	local function previous_pane()
 		actions.cycle(-1)
 	end
-	for _, name in ipairs({ "results", "queue", "library" }) do
+	for _, name in ipairs({ "results", "queue", "videos", "audio" }) do
 		map_list_keys(view.panes[name].buf)
 	end
 
@@ -714,16 +766,21 @@ local function set_keymaps()
 		actions.play(M.state.results[M.state.selected])
 	end)
 	map(results, "n", keys.results.download, actions.download)
+	map(results, "n", keys.results.download_audio, actions.download_audio)
 	map(results, "n", keys.results.more, actions.more)
 
 	local queue_buf = view.panes.queue.buf
 	map(queue_buf, "n", keys.downloads.remove, actions.cancel)
 	map(queue_buf, "n", keys.downloads.retry, actions.retry)
 
-	local library_buf = view.panes.library.buf
-	map(library_buf, "n", keys.library.play, actions.play)
-	map(library_buf, "n", keys.library.delete, actions.delete)
-	map(library_buf, "n", keys.library.reload, M.render)
+	for _, name in ipairs(shelf_names) do
+		local buf = view.panes[name].buf
+		map(buf, "n", keys.library.play, actions.play)
+		map(buf, "n", keys.library.delete, function()
+			actions.delete(name)
+		end)
+		map(buf, "n", keys.library.reload, M.render)
+	end
 end
 
 local function scratch_buffer(name)
@@ -754,7 +811,7 @@ local function make_pane(name, win)
 		spell = false,
 		list = false,
 		wrap = name == "preview",
-		cursorline = name == "results" or name == "queue" or name == "library",
+		cursorline = name ~= "preview" and name ~= "prompt",
 		-- The window bar carries the title, so the status line under a pane is only a separator,
 		-- and the lines past the end of a list stay empty.
 		statusline = " ",
@@ -773,17 +830,19 @@ local function make_pane(name, win)
 	return win
 end
 
--- The share of the rows of the column that the downloads and the library take. The results take
--- the rest, and the prompt one line.
+-- The share of the rows that the downloads and the library take. The results take the rest, and
+-- the prompt one line.
 local downloads_share, library_share = 0.2, 0.3
 
--- Gives the thumbnail the right half of the screen, and shares the rows of the column between the
--- lists, with the prompt kept at one line.
+-- Splits the library, and the results when the thumbnail shows, into two halves, and shares the
+-- rows between the lists, with the prompt kept at one line.
 local function align()
 	local panes = view.panes
+	local width = vim.o.columns
+	local right_half = width - math.floor(width / 2) - 1
+	vim.api.nvim_win_set_width(panes.audio.win, right_half)
 	if panes.preview and valid_win(panes.preview.win) then
-		local width = vim.o.columns
-		vim.api.nvim_win_set_width(panes.preview.win, width - math.floor(width / 2) - 1)
+		vim.api.nvim_win_set_width(panes.preview.win, right_half)
 	end
 	-- The rows of the column, from the top of the downloads to the top of the prompt, less the
 	-- separators between the panes. A list made smaller by hand gives its rows to the prompt, so
@@ -794,20 +853,26 @@ local function align()
 	local function height(name)
 		return vim.api.nvim_win_get_height(panes[name].win)
 	end
-	local separators = top("prompt") - top("queue") - height("queue") - height("library") - height("results")
+	local separators = top("prompt") - top("queue") - height("queue") - height("videos") - height("results")
 	vim.api.nvim_win_set_height(panes.prompt.win, 1)
 	local rows = top("prompt") - top("queue") - separators
 	-- A pane needs a row for its window bar and one for a line of text.
 	local downloads = math.max(2, math.floor(rows * downloads_share))
 	local library_rows = math.max(2, math.floor(rows * library_share))
 	vim.api.nvim_win_set_height(panes.queue.win, downloads)
-	vim.api.nvim_win_set_height(panes.library.win, library_rows)
+	vim.api.nvim_win_set_height(panes.videos.win, library_rows)
 	vim.api.nvim_win_set_height(panes.results.win, math.max(2, rows - downloads - library_rows))
 end
 
 function M.equalize()
-	if not view or not valid_win(view.panes.results.win) then
+	if not view then
 		return
+	end
+	-- A pane that was closed takes the view with it, a moment later.
+	for _, pane in pairs(view.panes) do
+		if not valid_win(pane.win) then
+			return
+		end
 	end
 	align()
 	view.preview_id = nil
@@ -917,7 +982,7 @@ local function set_autocmds()
 			end
 		end,
 	})
-	for _, name in ipairs({ "queue", "library" }) do
+	for _, name in ipairs({ "queue", "videos", "audio" }) do
 		vim.api.nvim_create_autocmd("CursorMoved", { group = group, buffer = view.panes[name].buf, callback = M.update_preview })
 	end
 	-- The prompt holds one line.
@@ -943,11 +1008,11 @@ function M._view()
 	return view
 end
 
--- Opens the thumbnail as a split over the full height of the right half.
+-- Opens the thumbnail in the right half of the results.
 local function open_preview()
 	local win
-	vim.api.nvim_win_call(view.panes.queue.win, function()
-		vim.cmd("botright vsplit")
+	vim.api.nvim_win_call(view.panes.results.win, function()
+		vim.cmd("rightbelow vsplit")
 		win = vim.api.nvim_get_current_win()
 	end)
 	make_pane("preview", win)
@@ -955,7 +1020,7 @@ local function open_preview()
 	map_list_keys(view.panes.preview.buf)
 end
 
--- Shows the thumbnail when it is hidden, and hides it when it is shown. The lists take the whole
+-- Shows the thumbnail when it is hidden, and hides it when it is shown. The results take the whole
 -- width while it is hidden.
 function M.actions.toggle_preview()
 	if not view then
@@ -979,18 +1044,26 @@ end
 local function build()
 	vim.cmd("tabnew")
 	local first_buf = vim.api.nvim_get_current_buf()
-	view = { tab = vim.api.nvim_get_current_tabpage(), panes = {}, queue_lines = {}, library_lines = {}, downloaded = {} }
+	view = { tab = vim.api.nvim_get_current_tabpage(), panes = {}, queue_lines = {}, shelves = {} }
+	for _, name in ipairs(shelf_names) do
+		view.shelves[name] = { items = {}, lines = {}, by_id = {} }
+	end
 
 	make_pane("queue", vim.api.nvim_get_current_win())
 	if vim.api.nvim_buf_is_valid(first_buf) then
 		pcall(vim.api.nvim_buf_delete, first_buf, { force = true })
 	end
 	vim.cmd("rightbelow split")
-	make_pane("library", vim.api.nvim_get_current_win())
+	local videos = make_pane("videos", vim.api.nvim_get_current_win())
 	vim.cmd("rightbelow split")
 	make_pane("results", vim.api.nvim_get_current_win())
 	vim.cmd("rightbelow split")
 	local prompt = make_pane("prompt", vim.api.nvim_get_current_win())
+	-- The audio is split off the videos last, so the results and the prompt span the whole width.
+	vim.api.nvim_win_call(videos, function()
+		vim.cmd("rightbelow vsplit")
+		make_pane("audio", vim.api.nvim_get_current_win())
+	end)
 	set_title("prompt")
 	-- The prompt shows one line of text, under the row of its window bar.
 	vim.api.nvim_win_set_height(prompt, 1)
@@ -1038,8 +1111,10 @@ function M.open()
 	M.render()
 	-- The thumbnails of the library are fetched now, all together, so moving through it finds each
 	-- one on disk. Those already there cost one look at the disk each.
-	for _, video in ipairs(view.videos) do
-		thumbnail.get(video.id, function() end)
+	for _, name in ipairs(shelf_names) do
+		for _, video in ipairs(view.shelves[name].items) do
+			thumbnail.get(video.id, function() end)
+		end
 	end
 	-- The cursor starts in the results, and / takes it to the prompt.
 	M.actions.focus("results")

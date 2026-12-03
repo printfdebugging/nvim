@@ -6,17 +6,24 @@ local M = {}
 M.defaults = {
 	-- How many results one search returns, and how many r in the results adds.
 	results = 25,
-	-- Where downloads are saved. With dated_folders, each download goes in a YYYY/MM/DD folder
+	-- Where videos are saved. With dated_folders, each download goes in a YYYY/MM/DD folder
 	-- under it, named after the day it was fetched.
 	download_dir = vim.fs.joinpath(vim.env.HOME or "~", "Videos", "Youtube"),
+	-- Where audio is saved, in dated folders the same way.
+	audio_dir = vim.fs.joinpath(vim.env.HOME or "~", "Music", "Youtube"),
 	dated_folders = true,
 	-- How many downloads run at the same time. The rest wait in the queue.
 	parallel_downloads = 1,
 	-- A cookies.txt file for yt-dlp, or nil for none. A command that fails with the cookies is
 	-- tried once more without them.
 	cookies = nil,
-	-- Extra arguments for every download, such as { "-f", "bestvideo[height<=1080]+bestaudio" }.
+	-- Extra arguments for every video download, such as
+	-- { "-f", "bestvideo[height<=1080]+bestaudio" }.
 	download_args = {},
+	-- The arguments for every audio download. The default takes the best audio stream, which on
+	-- YouTube is Opus, and moves it into an .opus file without encoding it again. The title and
+	-- the channel go into its tags.
+	audio_args = { "-f", "bestaudio", "-x", "--audio-format", "opus", "--embed-metadata" },
 	-- Thumbnails are kept here, one PNG file for each video. With grey_thumbnails, they are grey.
 	thumbnail_dir = vim.fs.joinpath(vim.fn.stdpath("cache"), "yt.nvim", "thumbnails"),
 	grey_thumbnails = true,
@@ -39,7 +46,7 @@ M.defaults = {
 	-- The keys of each pane. Each action takes one key, a list of keys, or false for none. A list
 	-- replaces the default list. The window bar of each pane shows the first key of each action.
 	keys = {
-		-- In the results, the downloads, the library and the thumbnail, in normal mode.
+		-- In the results, the downloads, the videos, the audio and the thumbnail, in normal mode.
 		lists = {
 			-- Go to the search prompt. / is left to Neovim, to search the text of a list.
 			search = "s",
@@ -61,17 +68,19 @@ M.defaults = {
 		},
 		results = {
 			play = "<CR>",
-			download = "D", -- add to the downloads
+			download = "D", -- add the video to the downloads
+			download_audio = "A", -- add the audio alone to the downloads
 			more = "r", -- add the next page of results to the end
 		},
 		downloads = {
 			remove = { "x", "d" }, -- take out of the queue, and stop the download
 			retry = "r", -- try a failed download again
 		},
+		-- In both halves of the library: the videos and the audio.
 		library = {
 			play = "<CR>",
 			delete = "x", -- delete the file, once confirmed
-			reload = "R", -- read the download folder again
+			reload = "R", -- read the download folders again
 		},
 	},
 }
@@ -118,7 +127,13 @@ function M.setup(options)
 	end
 	M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), options)
 	M.options.keys = merge_keys(options.keys)
-	for _, key in ipairs({ "download_dir", "thumbnail_dir", "state_dir", "cookies" }) do
+	-- A list of arguments given replaces the default list whole, as a list of keys does.
+	for _, key in ipairs({ "download_args", "audio_args" }) do
+		if options[key] then
+			M.options[key] = vim.deepcopy(options[key])
+		end
+	end
+	for _, key in ipairs({ "download_dir", "audio_dir", "thumbnail_dir", "state_dir", "cookies" }) do
 		-- A path is made absolute, so it does not follow the current directory.
 		if M.options[key] then
 			M.options[key] = (vim.fn.fnamemodify(vim.fs.normalize(M.options[key]), ":p"):gsub("/$", ""))
