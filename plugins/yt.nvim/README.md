@@ -78,6 +78,8 @@ the usual keys, and each list has keys of its own, shown in its window bar.
   gets a curl of its own, so it shows first. The library's thumbnails are
   fetched when the view opens.
 - Playing a video opens the player in a window of its own, and the view stays.
+  With mpv, audio opens a window too, with the thumbnail of its video in it, so
+  `q` in that window stops it as it stops a video.
 
 ## Requirements
 

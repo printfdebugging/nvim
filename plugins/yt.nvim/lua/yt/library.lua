@@ -53,8 +53,8 @@ function M.root(kind)
 	return config.options.download_dir
 end
 
--- Returns every download of a kind, newest first. Each has its id, title, path, size in bytes and
--- the day it belongs to as YYYY-MM-DD: the dated folder it is in, or the day it was last changed
+-- Returns every download of a kind, newest first. Each has its id, kind, title, path, size in bytes
+-- and the day it belongs to as YYYY-MM-DD: the dated folder it is in, or the day it was last changed
 -- for a file directly in the download folder. Without a kind, the videos are read.
 function M.scan(kind)
 	local root = M.root(kind)
@@ -87,6 +87,7 @@ function M.scan(kind)
 					seen[id] = true
 					videos[#videos + 1] = {
 						id = id,
+						kind = kind == "audio" and "audio" or "video",
 						title = title,
 						path = path,
 						size = stat.size,

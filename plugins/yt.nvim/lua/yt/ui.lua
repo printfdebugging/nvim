@@ -601,7 +601,31 @@ function M.actions.move(step)
 	M.update_preview()
 end
 
+-- Whether the player is mpv, whose options the view knows.
+local function player_is_mpv()
+	return vim.fs.basename(config.options.commands.player):match("^mpv") ~= nil
+end
+
+-- Starts the player on a source, with the options before it.
+local function start_player(target, options, source)
+	local player = config.options.commands.player
+	local command = vim.list_extend({ player }, options)
+	command[#command + 1] = source
+	local ok, err = pcall(vim.system, command, { detach = true, stdout = false, stderr = false })
+	if not ok then
+		vim.notify("Could not start " .. player .. ": " .. tostring(err), vim.log.levels.ERROR, { title = "yt" })
+		return
+	end
+	vim.notify("Playing " .. (target.title or target.id), vim.log.levels.INFO, { title = "yt" })
+	if config.options.close_on_play then
+		M.close()
+	end
+end
+
 -- Plays a result, or a file of the library. A result whose video is on disk plays from there.
+-- mpv opens no window for audio of its own accord, which leaves nothing to stop it with, so for
+-- audio it is told to open one, with the thumbnail in it. The thumbnail is fetched first when it
+-- is not on disk yet, and the audio plays without it when there is none.
 function M.actions.play(target)
 	target = target or current()
 	if not target or not target.id then
@@ -612,15 +636,17 @@ function M.actions.play(target)
 		local video = library.by_id("video")[target.id]
 		source = video and video.path or target.url or ("https://www.youtube.com/watch?v=" .. target.id)
 	end
-	local ok, err = pcall(vim.system, { config.options.commands.player, source }, { detach = true, stdout = false, stderr = false })
-	if not ok then
-		vim.notify("Could not start " .. config.options.commands.player .. ": " .. tostring(err), vim.log.levels.ERROR, { title = "yt" })
+	if target.kind ~= "audio" or not player_is_mpv() then
+		start_player(target, {}, source)
 		return
 	end
-	vim.notify("Playing " .. (target.title or target.id), vim.log.levels.INFO, { title = "yt" })
-	if config.options.close_on_play then
-		M.close()
-	end
+	thumbnail.get(target.id, function(picture)
+		local options = { "--force-window=immediate" }
+		if picture then
+			options[#options + 1] = "--cover-art-file=" .. picture
+		end
+		start_player(target, options, source)
+	end)
 end
 
 -- Adds a result to the downloads: its video, or with the kind "audio", its audio alone.

@@ -684,7 +684,8 @@ describe("audio", function()
 		h.wait(function()
 			return #h.read_lines(vim.env.YT_STUB_PLAYED) == 1
 		end, "mpv to be started")
-		h.eq({ path }, h.read_lines(vim.env.YT_STUB_PLAYED), "the audio plays, not the video of the same id")
+		local picture = require("yt.thumbnail").path("aaaaaaaaaa1")
+		h.eq({ ("--force-window=immediate --cover-art-file=%s %s"):format(picture, path) }, h.read_lines(vim.env.YT_STUB_PLAYED), "the audio plays in a window with its thumbnail, not the video of the same id")
 
 		local confirm = vim.fn.confirm
 		vim.fn.confirm = function()
