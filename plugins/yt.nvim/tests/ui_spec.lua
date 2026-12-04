@@ -335,6 +335,16 @@ describe("cutting a title", function()
 		h.ok(vim.fn.strdisplaywidth(cut) <= 9, cut)
 		h.eq("...", cut:sub(-3))
 	end)
+
+	it("counts the cells the terminal draws, where Neovim counts fewer", function()
+		-- Neovim counts this in 7 cells and wcwidth in 10, so it is followed by the 3 cells
+		-- Neovim is short of and a character of ambiguous width.
+		local title = "नमस्ते दुनिया"
+		h.eq(title .. "   ·", ui._fit(title, 20))
+		local cut = ui._fit(title, 8)
+		h.ok(vim.fn.strdisplaywidth(cut) <= 8, cut)
+		h.eq("...", cut:sub(-3))
+	end)
 end)
 
 describe("keys from the options", function()

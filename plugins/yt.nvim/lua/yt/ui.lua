@@ -81,6 +81,76 @@ local function list_line(left, title)
 	return margin .. ("%" .. column .. "s %s"):format(left, title)
 end
 
+-- Neovim counts the cells of a title by its letters as they are seen, so "का" or "स्त" take one
+-- cell. A terminal such as st, and tmux too, counts each code point with wcwidth instead, and
+-- draws them in two. The terminal then runs past the end of the pane, over the separator and the
+-- pane beside it. wcwidth gives the cells as the terminal counts them, where the C library has it.
+local wcwidth = (function()
+	local ok, ffi = pcall(require, "ffi")
+	if not ok then
+		return nil
+	end
+	pcall(ffi.cdef, "int wcwidth(int c);")
+	local found, fn = pcall(function()
+		return ffi.C.wcwidth
+	end)
+	return found and fn or nil
+end)()
+
+-- The cells the terminal takes to draw a text.
+local function terminal_cells(text)
+	if not wcwidth then
+		return vim.fn.strdisplaywidth(text)
+	end
+	local cells = 0
+	for _, code in ipairs(vim.fn.str2list(text)) do
+		local width = wcwidth(code)
+		cells = cells + (width < 0 and 1 or width)
+	end
+	return cells
+end
+
+-- A text the terminal draws wider than Neovim counts it is followed by the cells Neovim is short
+-- of, as spaces, so that Neovim counts it as wide as the terminal draws it, and then by a
+-- character of ambiguous width. Neovim moves the cursor to its place again after printing such a
+-- character, so what follows on the line starts where Neovim means it to. The spaces it prints
+-- next cover the character.
+local function steady(text)
+	local short = terminal_cells(text) - vim.fn.strdisplaywidth(text)
+	if short <= 0 then
+		return text
+	end
+	return text .. (" "):rep(short) .. "·"
+end
+
+-- Cuts a text to at most the given number of cells, ending it with "..." when it is cut. The cells
+-- are counted as the terminal draws them, and a text it draws wider than Neovim counts it keeps a
+-- cell for the character steady() puts after it.
+local function fit(text, cells)
+	if terminal_cells(text) ~= vim.fn.strdisplaywidth(text) then
+		cells = cells - 1
+	end
+	if terminal_cells(text) <= cells then
+		return steady(text)
+	end
+	if cells <= 3 then
+		return ("."):rep(math.max(cells, 0))
+	end
+	local kept = {}
+	local used = 0
+	for _, char in ipairs(vim.fn.split(text, "\\zs")) do
+		local width = terminal_cells(char)
+		if used + width > cells - 3 then
+			break
+		end
+		kept[#kept + 1] = char
+		used = used + width
+	end
+	return steady(table.concat(kept)) .. "..."
+end
+
+M._fit = fit
+
 local function set_highlights()
 	local links = {
 		YtTitle = "Title",
@@ -282,10 +352,11 @@ local function render_results()
 	end
 
 	local lines, groups = {}, {}
+	local room = vim.api.nvim_win_get_width(win) - title_start
 	for index, result in ipairs(state.results) do
 		local duration = result.live and "live" or library.format_duration(result.duration)
 		groups[index] = result_group(result.id)
-		lines[index] = list_line(duration, result.title)
+		lines[index] = list_line(duration, fit(result.title, room))
 	end
 	set_lines(buf, lines)
 	for index = 1, #lines do
@@ -320,29 +391,6 @@ local function render_prompt_info()
 		vim.api.nvim_buf_set_extmark(buf, namespace, 0, 0, { virt_text = { { info, "YtDim" } }, virt_text_pos = "right_align" })
 	end
 end
-
--- Cuts a text to at most the given number of cells, ending it with "..." when it is cut.
-local function fit(text, cells)
-	if vim.fn.strdisplaywidth(text) <= cells then
-		return text
-	end
-	if cells <= 3 then
-		return ("."):rep(math.max(cells, 0))
-	end
-	local kept = {}
-	local used = 0
-	for _, char in ipairs(vim.fn.split(text, "\\zs")) do
-		local width = vim.fn.strdisplaywidth(char)
-		if used + width > cells - 3 then
-			break
-		end
-		kept[#kept + 1] = char
-		used = used + width
-	end
-	return table.concat(kept) .. "..."
-end
-
-M._fit = fit
 
 -- The fewest cells a title keeps beside the progress of its download. In a narrower pane the
 -- progress is left out, and the percentage at the start of the line stays.
@@ -422,6 +470,7 @@ local function render_shelf(name)
 		end
 	end
 	shelf.lines = {}
+	local room = vim.api.nvim_win_get_width(pane.win) - title_start
 	local lines, days, day = {}, {}, nil
 	for _, video in ipairs(shelf.items) do
 		if video.day ~= day then
@@ -429,7 +478,7 @@ local function render_shelf(name)
 			lines[#lines + 1] = margin .. day
 			days[#days + 1] = #lines
 		end
-		lines[#lines + 1] = list_line(library.format_size(video.size), video.title)
+		lines[#lines + 1] = list_line(library.format_size(video.size), fit(video.title, room))
 		shelf.lines[#lines] = video
 	end
 	set_lines(pane.buf, lines)
@@ -946,9 +995,15 @@ local function set_autocmds()
 				view.preview_id = nil
 				M.update_preview()
 			end
-			-- The titles in the downloads are cut to the width of the pane.
+			-- The titles in the lists are cut to the width of their pane.
 			if vim.tbl_contains(resized, view.panes.queue.win) then
 				render_queue()
+			end
+			if vim.tbl_contains(resized, view.panes.results.win) then
+				render_results()
+			end
+			if vim.tbl_contains(resized, view.panes.videos.win) or vim.tbl_contains(resized, view.panes.audio.win) then
+				render_library()
 			end
 		end,
 	})
