@@ -29,6 +29,20 @@ M.defaults = {
 	grey_thumbnails = true,
 	-- The download queue, its logs and the last search are kept here between sessions.
 	state_dir = vim.fs.joinpath(vim.fn.stdpath("data"), "yt.nvim"),
+	-- The channels whose RSS feeds the RSS pane lists, newest video first. Each is a handle such as
+	-- "@name", the address of a channel, a channel id starting with UC, or the address of a feed.
+	-- A channel lists its long videos, without the Shorts. A feed address is read as it is. An
+	-- entry may also be a table { url = "@name", name = "Shown name" }, and its videos then show
+	-- under that name.
+	feeds = {},
+	-- A Lua file that returns more entries for the RSS pane, as the feeds option takes them, or nil
+	-- for none. ~ and environment variables such as $XDG_CONFIG_HOME in the path are expanded. The
+	-- file is run again on every fetch, so R picks up a change to it. The channel ids found for the
+	-- handles are kept beside it in feed-channels.json, so they can be kept with it.
+	feeds_file = nil,
+	-- How often the RSS feeds are fetched again while the view is open, in minutes. They are also
+	-- fetched when the view opens, if the last fetch is older than that.
+	feeds_refresh = 60,
 	-- Whether the thumbnail shows the first time the view opens. p shows or hides it, and the
 	-- choice is kept for the next session.
 	preview = true,
@@ -46,7 +60,8 @@ M.defaults = {
 	-- The keys of each pane. Each action takes one key, a list of keys, or false for none. A list
 	-- replaces the default list. The window bar of each pane shows the first key of each action.
 	keys = {
-		-- In the results, the downloads, the videos, the audio and the thumbnail, in normal mode.
+		-- In the results, the downloads, the RSS feeds, the videos, the audio and the thumbnail, in
+		-- normal mode.
 		lists = {
 			-- Go to the search prompt. / is left to Neovim, to search the text of a list.
 			search = "s",
@@ -75,6 +90,13 @@ M.defaults = {
 		downloads = {
 			remove = { "x", "d" }, -- take out of the queue, and stop the download
 			retry = "r", -- try a failed download again
+		},
+		-- In the RSS pane.
+		feeds = {
+			play = "<CR>",
+			download = "D", -- add the video to the downloads
+			download_audio = "A", -- add the audio alone to the downloads
+			reload = "R", -- fetch the feeds again
 		},
 		-- In both halves of the library: the videos and the audio.
 		library = {
@@ -121,14 +143,14 @@ end
 function M.setup(options)
 	options = options or {}
 	for name in pairs(options) do
-		if M.defaults[name] == nil and name ~= "cookies" then
+		if M.defaults[name] == nil and name ~= "cookies" and name ~= "feeds_file" then
 			vim.notify(("yt.nvim: there is no option called %s"):format(name), vim.log.levels.WARN)
 		end
 	end
 	M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), options)
 	M.options.keys = merge_keys(options.keys)
 	-- A list of arguments given replaces the default list whole, as a list of keys does.
-	for _, key in ipairs({ "download_args", "audio_args" }) do
+	for _, key in ipairs({ "download_args", "audio_args", "feeds" }) do
 		if options[key] then
 			M.options[key] = vim.deepcopy(options[key])
 		end

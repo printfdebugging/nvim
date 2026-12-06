@@ -29,6 +29,7 @@ function M.setup(options)
 	vim.env.YT_STUB_CURL_LOG = vim.fs.joinpath(dir, "curl-calls")
 	vim.env.YT_STUB_CURL_RUNS = vim.fs.joinpath(dir, "curl-runs")
 	vim.env.YT_STUB_SEARCH = vim.fs.joinpath(M.fixtures, "search.json")
+	vim.env.YT_STUB_FEED = vim.fs.joinpath(M.fixtures, "feed.xml")
 
 	M.notes = {}
 	vim.notify = function(message)
@@ -48,6 +49,7 @@ function M.setup(options)
 		},
 	}, options or {}))
 	require("yt.queue")._reset()
+	require("yt.feeds")._reset()
 	return dir
 end
 

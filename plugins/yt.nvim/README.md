@@ -24,6 +24,10 @@ keeps them in a library on disk to watch or listen to from there.
   running when Neovim closes and picks up again when it opens. They land in a
   library, grouped by the day they were fetched. Audio has a folder of its own,
   so it can grow into a music collection.
+- **Your channels, by RSS.** The RSS pane lists the newest videos of the
+  channels you list yourself, under the day each came out, newest first, from
+  their RSS feeds. Nothing else
+  is added to it, and Shorts are left out.
 - **Calm by design.** Thumbnails are grey by default, and playing a video opens
   your player outside Neovim, with nothing queued after it.
 - **No account.** It sends no cookies and needs no API key. yt-dlp does the
@@ -33,9 +37,9 @@ For a quick search and play in a picker, without downloads, see
 [youtube.nvim](https://github.com/benomahony/youtube.nvim).
 
 ```
- Downloads  2                            x remove  r retry  s search
-    42% Interactive rebase                         of 120MiB at 2MiB/s
-        audio Lecture on sorting
+ Downloads  2   x remove  r retry s... | RSS  30   <CR> play  D downl...
+    42% Interactive rebase   of 120MiB | 2026-12-06
+        audio Lecture on sorting       | Channel  Git worktrees
  Videos  3      <CR> play  x delete | Audio  1    <CR> play  x delete
  2026-12-02                         | 2026-12-01
      41M Git bisect in practice     |      4M Lecture on recursion
@@ -49,8 +53,8 @@ For a quick search and play in a picker, without downloads, see
 > git rebase                                                    1/25
 ```
 
-`:Yt` opens a tab of its own. From the top, it holds the download queue, the
-library, the results, and a one line search prompt. The library has two halves:
+`:Yt` opens a tab of its own. From the top, it holds the download queue with
+the RSS feeds on its right, the library, the results, and a one line search prompt. The library has two halves:
 the videos already downloaded on the left and the audio on the right, each
 grouped by the day it was fetched. The thumbnail of the selected video, result
 or download takes the right half of the results, and `p` hides it, so the
@@ -130,6 +134,9 @@ searches and comes back to the results, and Esc comes back without searching.
 | Results | `A` | Downloads the audio alone. It shows in the downloads, marked audio, and in the audio once it is on disk |
 | Downloads | `x` or `d` | Takes the download out of the queue, and stops it |
 | Downloads | `r` | Tries a failed download again |
+| RSS | `Enter` | Plays the video under the cursor |
+| RSS | `D`, `A` | Downloads the video, or its audio alone, as in the results |
+| RSS | `R` | Fetches the feeds again. They are also fetched by themselves every `feeds_refresh` minutes while the view is open |
 | Videos, Audio | `Enter` | Plays the file |
 | Videos, Audio | `x` | Deletes the file, once confirmed |
 | Videos, Audio | `R` | Reads the download folders again |
@@ -171,6 +178,20 @@ require("yt").setup({
 	grey_thumbnails = true,
 	-- The download queue, its logs and the last search are kept here between sessions.
 	state_dir = vim.fn.stdpath("data") .. "/yt.nvim",
+	-- The channels whose RSS feeds the RSS pane lists, newest video first. Each is a handle such as
+	-- "@name", the address of a channel, a channel id starting with UC, or the address of a feed.
+	-- A channel lists its long videos, without the Shorts. A feed address is read as it is. An
+	-- entry may also be a table { url = "@name", name = "Shown name" }, and its videos then show
+	-- under that name.
+	feeds = {},
+	-- A Lua file that returns more entries for the RSS pane, as the feeds option takes them, or nil
+	-- for none. ~ and environment variables such as $XDG_CONFIG_HOME in the path are expanded. The
+	-- file is run again on every fetch, so R picks up a change to it. The channel ids found for the
+	-- handles are kept beside it in feed-channels.json, so they can be kept with it.
+	feeds_file = nil,
+	-- How often the RSS feeds are fetched again while the view is open, in minutes. They are also
+	-- fetched when the view opens, if the last fetch is older than that.
+	feeds_refresh = 60,
 	-- Whether the thumbnail shows the first time the view opens. p shows or hides it, and the
 	-- choice is kept for the next session.
 	preview = true,
@@ -218,6 +239,13 @@ require("yt").setup({
 			remove = { "x", "d" }, -- take out of the queue, and stop the download
 			retry = "r", -- try a failed download again
 		},
+		-- In the RSS pane.
+		feeds = {
+			play = "<CR>",
+			download = "D", -- add the video to the downloads
+			download_audio = "A", -- add the audio alone to the downloads
+			reload = "R", -- fetch the feeds again
+		},
 		-- In both halves of the library: the videos and the audio.
 		library = {
 			play = "<CR>",
@@ -230,7 +258,8 @@ require("yt").setup({
 
 The highlight groups all start with `Yt` and link to the usual groups by default.
 The colours of the titles are `YtSaved`, `YtDownloading`, `YtQueued` and
-`YtFailed`, and the progress of a download is `YtProgress`.
+`YtFailed`, the progress of a download is `YtProgress`, and the channel in the
+RSS pane is `YtChannel`.
 
 ## Limits
 

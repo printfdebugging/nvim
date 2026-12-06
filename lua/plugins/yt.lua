@@ -33,6 +33,12 @@ return {
 			grey_thumbnails = true,
 			-- The queue, the last search and the download logs.
 			state_dir = vim.fs.joinpath(vim.fn.stdpath("data"), "yt.nvim"),
+			-- The channels of the RSS pane, as @handle, channel address or UC... id.
+			feeds = {},
+			-- A Lua file returning more channels, as feeds takes them. ~ and $VARIABLES are expanded.
+			feeds_file = "$FEEDS_FILEPATH",
+			-- Fetch the feeds again every this many minutes while the view is open.
+			feeds_refresh = 60,
 			-- Whether the thumbnail shows the first time. p shows or hides it, and the choice is kept.
 			preview = true,
 			close_on_play = false,
@@ -70,6 +76,12 @@ return {
 				downloads = {
 					remove = { "x", "d" },
 					retry = "r",
+				},
+				feeds = {
+					play = "<CR>",
+					download = "D",
+					download_audio = "A",
+					reload = "R",
 				},
 				-- In both halves of the library: the videos and the audio.
 				library = {

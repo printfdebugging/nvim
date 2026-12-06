@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+ <title>Stub channel</title>
+ <author>
+  <name>Stub channel</name>
+ </author>
+ <entry>
+  <id>yt:video:feedvideo01</id>
+  <yt:videoId>feedvideo01</yt:videoId>
+  <title>Rebasing &amp; merging &#8211; part 2</title>
+  <author>
+   <name>Stub channel</name>
+  </author>
+  <published>2026-12-04T10:00:00+00:00</published>
+ </entry>
+ <entry>
+  <id>yt:video:feedvideo02</id>
+  <yt:videoId>feedvideo02</yt:videoId>
+  <title>An older video</title>
+  <author>
+   <name>Stub channel</name>
+  </author>
+  <published>2026-11-20T08:30:00+00:00</published>
+ </entry>
+</feed>

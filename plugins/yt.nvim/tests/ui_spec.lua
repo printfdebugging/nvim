@@ -6,6 +6,7 @@ local ui = require("yt.ui")
 local function fresh()
 	ui.close()
 	vim.cmd("silent! tabonly")
+	vim.o.lines, vim.o.columns = 50, 120
 	ui.state = { query = nil, results = {}, selected = 1, searching = false, message = nil, loaded_last = false }
 	return h.setup()
 end
@@ -65,12 +66,12 @@ end
 describe("the view", function()
 	before_each(fresh)
 
-	it("opens six ordinary windows in a tab of its own", function()
+	it("opens seven ordinary windows in a tab of its own", function()
 		local tabs = #vim.api.nvim_list_tabpages()
 		ui.open()
 		h.eq(tabs + 1, #vim.api.nvim_list_tabpages())
 		local wins = vim.api.nvim_tabpage_list_wins(ui._view().tab)
-		h.eq(6, #wins)
+		h.eq(7, #wins)
 		for _, win in ipairs(wins) do
 			h.eq("", vim.api.nvim_win_get_config(win).relative, "a split, not a floating window")
 		end
@@ -87,11 +88,13 @@ describe("the view", function()
 				h.ok(size(name).row > size(order[index - 1]).row, name .. " is under " .. order[index - 1])
 			end
 		end
-		h.eq(vim.o.columns, size("queue").width, "the downloads take the whole width")
+		near(size("queue").width, size("feeds").width, "the downloads and the RSS feeds share the width")
+		h.eq(size("queue").width + 1, size("feeds").col, "the RSS feeds start after the separator")
+		h.eq(size("queue").height, size("feeds").height)
 		h.eq(vim.o.columns, size("prompt").width, "and so does the prompt")
 		h.eq(1, text_rows("prompt"), "the prompt shows one line")
 		h.ok(size("results").height > size("videos").height, "the results are the largest list")
-		h.ok(size("videos").height >= size("queue").height, "the library is larger than the downloads")
+		h.ok(size("queue").height > size("videos").height, "the downloads take five rows more than their share")
 	end)
 
 	it("splits the library into the videos on the left and the audio on the right", function()
@@ -119,7 +122,7 @@ describe("the view", function()
 		vim.api.nvim_set_current_win(pane("results").win)
 		vim.api.nvim_feedkeys("p", "x", false)
 		h.eq(nil, pane("preview"))
-		h.eq(5, #vim.api.nvim_tabpage_list_wins(ui._view().tab))
+		h.eq(6, #vim.api.nvim_tabpage_list_wins(ui._view().tab))
 		h.eq(vim.o.columns, size("results").width, "the results take the whole width")
 		near(size("videos").width, size("audio").width, "the library keeps its halves")
 		h.eq(true, ui.is_open())
@@ -170,6 +173,7 @@ describe("the view", function()
 		h.ok(winbar("results"):find("Results", 1, true))
 		h.ok(winbar("results"):find("D download  A audio", 1, true))
 		h.ok(winbar("queue"):find("Downloads", 1, true))
+		h.ok(winbar("feeds"):find("RSS", 1, true))
 		h.ok(winbar("videos"):find("Videos", 1, true))
 		h.ok(winbar("audio"):find("Audio", 1, true))
 		h.ok(winbar("prompt"):find("Search", 1, true))
@@ -189,9 +193,13 @@ describe("the view", function()
 		vim.cmd("wincmd l")
 		h.eq(pane("audio").win, vim.api.nvim_get_current_win())
 		vim.cmd("wincmd k")
+		h.eq(pane("feeds").win, vim.api.nvim_get_current_win())
+		vim.cmd("wincmd h")
 		h.eq(pane("queue").win, vim.api.nvim_get_current_win())
 		ui.actions.cycle(1)
-		h.eq(pane("videos").win, vim.api.nvim_get_current_win(), "Tab goes on to the next pane")
+		h.eq(pane("feeds").win, vim.api.nvim_get_current_win(), "Tab goes on to the next pane")
+		ui.actions.cycle(1)
+		h.eq(pane("videos").win, vim.api.nvim_get_current_win(), "from the RSS feeds to the videos")
 		ui.actions.cycle(1)
 		h.eq(pane("audio").win, vim.api.nvim_get_current_win(), "from the videos to the audio")
 	end)
@@ -201,8 +209,10 @@ describe("the view", function()
 		local before = { queue = size("queue").height, videos = size("videos").height, results = size("results").height }
 		vim.api.nvim_win_set_width(pane("preview").win, 10)
 		vim.api.nvim_win_set_width(pane("audio").win, 10)
+		vim.api.nvim_win_set_width(pane("feeds").win, 10)
 		vim.api.nvim_win_set_height(pane("results").win, 2)
 		ui.equalize()
+		near(size("queue").width, size("feeds").width, "the halves of the downloads row")
 		near(size("results").width, size("preview").width, "the halves of the results")
 		near(size("videos").width, size("audio").width, "the halves of the library")
 		h.eq(before, { queue = size("queue").height, videos = size("videos").height, results = size("results").height })
@@ -269,6 +279,7 @@ describe("the view", function()
 			h.eq(nil, keys(name)["/"], "/ searches the text of " .. name .. ", as in any buffer")
 		end
 		h.ok(keys("queue").x and keys("queue").r)
+		h.ok(keys("feeds")["<CR>"] and keys("feeds").D and keys("feeds").A and keys("feeds").R, "feeds")
 		for _, name in ipairs({ "videos", "audio" }) do
 			h.ok(keys(name)["<CR>"] and keys(name).x and keys(name).R, name)
 		end
@@ -285,7 +296,7 @@ describe("empty lists", function()
 	it("show their note through the cursor line highlight", function()
 		fresh()
 		ui.open()
-		for _, name in ipairs({ "queue", "videos", "audio" }) do
+		for _, name in ipairs({ "queue", "feeds", "videos", "audio" }) do
 			local found
 			for _, extmark in ipairs(vim.api.nvim_buf_get_extmarks(pane(name).buf, -1, 0, -1, { details = true })) do
 				if extmark[4].virt_text_pos == "overlay" then
@@ -706,5 +717,84 @@ describe("audio", function()
 		h.eq(false, h.exists(path))
 		h.eq({ "" }, lines("audio"))
 		h.eq(2, #lines("videos"), "the video of the same id stays")
+	end)
+end)
+
+describe("the RSS feeds", function()
+	before_each(function()
+		fresh()
+		config.setup(vim.tbl_extend("force", config.options, { feeds = { "@stub" } }))
+	end)
+
+	local function feeds_shown()
+		h.wait(function()
+			return #require("yt.feeds").state.items == 2 and #lines("feeds") == 4
+		end, "the feeds")
+	end
+
+	it("list the videos of the channels, newest first, under the day each came out", function()
+		ui.open()
+		feeds_shown()
+		local feeds = require("yt.feeds")
+		local newer_day = feeds.day("2026-12-04T10:00:00+00:00")
+		local older_day = feeds.day("2026-11-20T08:30:00+00:00")
+		local shown = lines("feeds")
+		h.eq(" " .. newer_day, shown[1])
+		h.eq(" Stub channel  Rebasing & merging \u{2013} part 2", shown[2])
+		h.eq(" " .. older_day, shown[3])
+		h.ok(shown[4]:find("An older video", 1, true), shown[4])
+		h.ok(winbar("feeds"):find("RSS  2", 1, true))
+	end)
+
+	it("put a new video under its own day, and keep the cursor on the video it was on", function()
+		ui.open()
+		feeds_shown()
+		vim.api.nvim_set_current_win(pane("feeds").win)
+		vim.api.nvim_win_set_cursor(pane("feeds").win, { 4, 0 })
+		local dir = vim.fn.tempname()
+		vim.fn.mkdir(dir, "p")
+		local feed = vim.fs.joinpath(dir, "feed.xml")
+		local text = table.concat(h.read_lines(vim.env.YT_STUB_FEED), "\n")
+		local today = os.date("!%Y-%m-%dT%H:%M:%S+00:00")
+		local new_entry = "<entry><yt:videoId>feedvideo03</yt:videoId><title>Brand new</title><published>" .. today .. "</published></entry>"
+		local file = assert(io.open(feed, "w"))
+		file:write((text:gsub("<entry>", new_entry .. "<entry>", 1)))
+		file:close()
+		vim.env.YT_STUB_FEED = feed
+		vim.api.nvim_feedkeys("R", "x", false)
+		h.wait(function()
+			return #require("yt.feeds").state.items == 3
+		end, "the new video")
+		local shown = lines("feeds")
+		h.eq(" " .. os.date("%Y-%m-%d"), shown[1], "today's videos come first, under today")
+		h.ok(shown[2]:find("Brand new", 1, true), shown[2])
+		h.eq(shown[2]:find("Brand new", 1, true), shown[4]:find("Rebasing", 1, true), "the titles line up, with or without a channel")
+		h.ok(vim.api.nvim_get_current_line():find("An older video", 1, true), "the cursor stays on its video")
+	end)
+
+	it("are fetched again by themselves while the view is open", function()
+		config.options.feeds_refresh = 0.01
+		ui.open()
+		feeds_shown()
+		local fetches = #h.read_lines(vim.env.YT_STUB_CURL_LOG)
+		h.wait(function()
+			return #h.read_lines(vim.env.YT_STUB_CURL_LOG) > fetches
+		end, "a second fetch")
+	end)
+
+	it("download a video with D, and mark it in the list", function()
+		ui.open()
+		feeds_shown()
+		vim.api.nvim_set_current_win(pane("feeds").win)
+		vim.api.nvim_win_set_cursor(pane("feeds").win, { 2, 0 })
+		vim.api.nvim_feedkeys("D", "x", false)
+		h.eq("feedvideo01", require("yt.queue").items[1].id)
+		local line = lines("feeds")[2]
+		local title_at = line:find("Rebasing", 1, true) - 1
+		local coloured
+		for _, extmark in ipairs(vim.api.nvim_buf_get_extmarks(pane("feeds").buf, -1, { 1, title_at }, { 1, title_at }, { details = true })) do
+			coloured = coloured or (extmark[3] == title_at and extmark[4].hl_group)
+		end
+		h.ok(coloured == "YtQueued" or coloured == "YtDownloading", "the title takes the colour of its download")
 	end)
 end)

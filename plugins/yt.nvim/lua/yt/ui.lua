@@ -1,10 +1,11 @@
--- The view: a tab of its own. From the top, it holds the download queue, the library, the results
--- and a one line search prompt. The library is split in two halves: the downloaded videos on the
+-- The view: a tab of its own. From the top, it holds the download queue with the RSS feeds on its
+-- right, the library, the results and a one line search prompt. The library is split in two halves: the downloaded videos on the
 -- left and the downloaded audio on the right. The thumbnail of the selected video takes the right
 -- half of the results, and p shows or hides it. They are ordinary windows, so the cursor moves
 -- between them the way it moves between any splits, and each list has keys of its own.
 
 local config = require("yt.config")
+local feeds = require("yt.feeds")
 local image = require("yt.image")
 local library = require("yt.library")
 local queue = require("yt.queue")
@@ -19,6 +20,8 @@ local namespace = vim.api.nvim_create_namespace("yt")
 -- the query the results belong to, and selected is the index of the selected result.
 -- show_preview is whether the thumbnail is shown. It stays nil until the view first opens, and is
 -- read then from the choice saved in the last session.
+M.actions = {}
+
 M.state = { query = nil, results = {}, selected = 1, searching = false, loading_more = false, message = nil, loaded_last = false, show_preview = nil }
 
 -- The open view, or nil: its tab, each pane as { win, buf }, what each line of the queue stands
@@ -26,13 +29,13 @@ M.state = { query = nil, results = {}, selected = 1, searching = false, loading_
 local view = nil
 
 -- The panes Tab moves through, in order.
-M.focus_order = { "queue", "videos", "audio", "results", "prompt" }
+M.focus_order = { "queue", "feeds", "videos", "audio", "results", "prompt" }
 
 -- The two halves of the library, from left to right, and the kind of download each lists.
 local shelf_names = { "videos", "audio" }
 local shelf_kinds = { videos = "video", audio = "audio" }
 
-local titles = { preview = "Preview", results = "Results", prompt = "Search", queue = "Downloads", videos = "Videos", audio = "Audio" }
+local titles = { preview = "Preview", results = "Results", prompt = "Search", queue = "Downloads", feeds = "RSS", videos = "Videos", audio = "Audio" }
 
 -- What each action is called in the window bar of its pane, in the order the bar lists them.
 local hint_order = {
@@ -46,6 +49,13 @@ local hint_order = {
 	},
 	prompt = { { "prompt", "submit", "search" }, { "prompt", "cancel", "back" }, { "prompt", "next", "next" }, { "prompt", "previous", "previous" } },
 	queue = { { "downloads", "remove", "remove" }, { "downloads", "retry", "retry" }, { "lists", "search", "search" } },
+	feeds = {
+		{ "feeds", "play", "play" },
+		{ "feeds", "download", "download" },
+		{ "feeds", "download_audio", "audio" },
+		{ "feeds", "reload", "reload" },
+		{ "lists", "search", "search" },
+	},
 	videos = { { "library", "play", "play" }, { "library", "delete", "delete" }, { "library", "reload", "reload" }, { "lists", "search", "search" } },
 	preview = {},
 }
@@ -163,6 +173,7 @@ local function set_highlights()
 		YtProgress = "DiagnosticWarn",
 		YtFailed = "DiagnosticError",
 		YtDay = "Title",
+		YtChannel = "Identifier",
 	}
 	for name, target in pairs(links) do
 		vim.api.nvim_set_hl(0, name, { link = target, default = true })
@@ -222,6 +233,8 @@ local function current()
 		return queue_item(vim.api.nvim_win_get_cursor(view.panes.queue.win)[1])
 	elseif shelf_kinds[name] then
 		return view.shelves[name].lines[vim.api.nvim_win_get_cursor(view.panes[name].win)[1]]
+	elseif name == "feeds" then
+		return view.feed_lines[vim.api.nvim_win_get_cursor(view.panes.feeds.win)[1]]
 	end
 	return M.state.results[M.state.selected]
 end
@@ -232,10 +245,11 @@ M.current = current
 local function neighbours()
 	local ids = {}
 	local name = pane_of(vim.api.nvim_get_current_win())
-	if shelf_kinds[name] then
+	if shelf_kinds[name] or name == "feeds" then
+		local lines = name == "feeds" and view.feed_lines or view.shelves[name].lines
 		local line = vim.api.nvim_win_get_cursor(view.panes[name].win)[1]
 		for offset = -3, 3 do
-			local video = view.shelves[name].lines[line + offset]
+			local video = lines[line + offset]
 			if video then
 				ids[#ids + 1] = video.id
 			end
@@ -452,6 +466,93 @@ local function render_queue()
 	set_title("queue", #queue.items)
 end
 
+-- Lists the videos of the RSS feeds, newest first, under the day each was published. A line holds
+-- the channel and the title, after the margin. The channel comes before the title, in a column as wide as the
+-- widest channel name, but at most a third of the room, so the titles line up. The cursor stays on
+-- its video when new videos come in above it.
+local function render_feeds()
+	local pane = view.panes.feeds
+	vim.api.nvim_buf_clear_namespace(pane.buf, namespace, 0, -1)
+	local state = feeds.state
+	local width = vim.api.nvim_win_get_width(pane.win)
+	local under_cursor = view.feed_lines[vim.api.nvim_win_get_cursor(pane.win)[1]]
+	view.feed_lines = {}
+	local room = width - #margin
+	local channel_cells = 0
+	for _, item in ipairs(state.items) do
+		channel_cells = math.max(channel_cells, terminal_cells(item.channel or ""))
+	end
+	channel_cells = math.min(channel_cells, math.floor(room / 3))
+	-- Where the title starts, in bytes, on each line: after the channel and two spaces.
+	local title_starts = {}
+	local lines, days, groups, day = {}, {}, {}, nil
+	for _, item in ipairs(state.items) do
+		local item_day = feeds.day(item.published)
+		if item_day ~= day then
+			day = item_day
+			lines[#lines + 1] = margin .. day
+			days[#days + 1] = #lines
+		end
+		local index = #lines + 1
+		local prefix = ""
+		if channel_cells > 0 then
+			local channel = fit(item.channel or "", channel_cells)
+			prefix = channel .. (" "):rep(channel_cells - vim.fn.strdisplaywidth(channel) + 2)
+		end
+		title_starts[index] = #margin + #prefix
+		lines[index] = margin .. prefix .. fit(item.title, room - channel_cells - (channel_cells > 0 and 2 or 0))
+		groups[index] = result_group(item.id)
+		view.feed_lines[index] = item
+	end
+	set_lines(pane.buf, lines)
+	for _, line in ipairs(days) do
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, line - 1, 0, { line_hl_group = "YtDay" })
+	end
+	for index in pairs(view.feed_lines) do
+		if title_starts[index] > #margin then
+			vim.api.nvim_buf_set_extmark(pane.buf, namespace, index - 1, #margin, { end_col = title_starts[index], hl_group = "YtChannel" })
+		end
+		if groups[index] then
+			vim.api.nvim_buf_set_extmark(pane.buf, namespace, index - 1, title_starts[index], { end_col = #lines[index], hl_group = groups[index] })
+		end
+	end
+	if #lines == 0 then
+		local note = state.fetching and "Fetching the feeds ..." or #config.options.feeds == 0 and not feeds.file_path() and "No feeds: list channels in the feeds option or feeds_file" or "No videos in the feeds"
+		vim.api.nvim_buf_set_extmark(pane.buf, namespace, 0, 0, empty_note(note))
+	end
+	set_title("feeds", #state.items)
+	if under_cursor then
+		for line, item in pairs(view.feed_lines) do
+			if item.id == under_cursor.id then
+				vim.api.nvim_win_set_cursor(pane.win, { line, 0 })
+				break
+			end
+		end
+	end
+end
+
+-- Fetches the feeds, and lists their videos once all of them have answered. The thumbnails are
+-- fetched then too, so moving through the list shows each one at once.
+local function fetch_feeds()
+	feeds.fetch(function()
+		for _, err in ipairs(feeds.state.errors) do
+			vim.notify("RSS: " .. err, vim.log.levels.WARN, { title = "yt" })
+		end
+		if not view then
+			return
+		end
+		for _, item in ipairs(feeds.state.items) do
+			thumbnail.get(item.id, function() end)
+		end
+		render_feeds()
+	end)
+	if view then
+		render_feeds()
+	end
+end
+
+M.actions.reload_feeds = fetch_feeds
+
 -- Lists one half of the library: the files of its kind, grouped by day.
 local function render_shelf(name)
 	local pane = view.panes[name]
@@ -508,6 +609,7 @@ function M.render()
 	render_results()
 	render_prompt_info()
 	render_queue()
+	render_feeds()
 	M.update_preview()
 end
 
@@ -544,8 +646,6 @@ local function prompt_text()
 	local lines = vim.api.nvim_buf_get_lines(view.panes.prompt.buf, 0, -1, false)
 	return vim.trim(table.concat(lines, " "))
 end
-
-M.actions = {}
 
 local search_generation = 0
 
@@ -819,7 +919,7 @@ local function set_keymaps()
 	local function previous_pane()
 		actions.cycle(-1)
 	end
-	for _, name in ipairs({ "results", "queue", "videos", "audio" }) do
+	for _, name in ipairs({ "results", "queue", "feeds", "videos", "audio" }) do
 		map_list_keys(view.panes[name].buf)
 	end
 
@@ -847,6 +947,25 @@ local function set_keymaps()
 	local queue_buf = view.panes.queue.buf
 	map(queue_buf, "n", keys.downloads.remove, actions.cancel)
 	map(queue_buf, "n", keys.downloads.retry, actions.retry)
+
+	local feeds_buf = view.panes.feeds.buf
+	local function feed_item()
+		return view.feed_lines[vim.api.nvim_win_get_cursor(view.panes.feeds.win)[1]]
+	end
+	map(feeds_buf, "n", keys.feeds.play, function()
+		actions.play(feed_item())
+	end)
+	map(feeds_buf, "n", keys.feeds.download, function()
+		if feed_item() then
+			actions.download(feed_item())
+		end
+	end)
+	map(feeds_buf, "n", keys.feeds.download_audio, function()
+		if feed_item() then
+			actions.download_audio(feed_item())
+		end
+	end)
+	map(feeds_buf, "n", keys.feeds.reload, actions.reload_feeds)
 
 	for _, name in ipairs(shelf_names) do
 		local buf = view.panes[name].buf
@@ -905,9 +1024,9 @@ local function make_pane(name, win)
 	return win
 end
 
--- The share of the rows that the downloads and the library take. The results take the rest, and
--- the prompt one line.
-local downloads_share, library_share = 0.2, 0.3
+-- The share of the rows that the downloads and the library take, and the rows the downloads take
+-- from the results on top of their share. The results take the rest, and the prompt one line.
+local downloads_share, library_share, downloads_extra = 0.2, 0.3, 5
 
 -- Splits the library, and the results when the thumbnail shows, into two halves, and shares the
 -- rows between the lists, with the prompt kept at one line.
@@ -916,6 +1035,7 @@ local function align()
 	local width = vim.o.columns
 	local right_half = width - math.floor(width / 2) - 1
 	vim.api.nvim_win_set_width(panes.audio.win, right_half)
+	vim.api.nvim_win_set_width(panes.feeds.win, right_half)
 	if panes.preview and valid_win(panes.preview.win) then
 		vim.api.nvim_win_set_width(panes.preview.win, right_half)
 	end
@@ -932,8 +1052,9 @@ local function align()
 	vim.api.nvim_win_set_height(panes.prompt.win, 1)
 	local rows = top("prompt") - top("queue") - separators
 	-- A pane needs a row for its window bar and one for a line of text.
-	local downloads = math.max(2, math.floor(rows * downloads_share))
 	local library_rows = math.max(2, math.floor(rows * library_share))
+	-- The results keep at least two rows of their own when the screen is low.
+	local downloads = math.max(2, math.min(math.floor(rows * downloads_share) + downloads_extra, rows - library_rows - 2))
 	vim.api.nvim_win_set_height(panes.queue.win, downloads)
 	vim.api.nvim_win_set_height(panes.videos.win, library_rows)
 	vim.api.nvim_win_set_height(panes.results.win, math.max(2, rows - downloads - library_rows))
@@ -999,6 +1120,9 @@ local function set_autocmds()
 			if vim.tbl_contains(resized, view.panes.queue.win) then
 				render_queue()
 			end
+			if vim.tbl_contains(resized, view.panes.feeds.win) then
+				render_feeds()
+			end
 			if vim.tbl_contains(resized, view.panes.results.win) then
 				render_results()
 			end
@@ -1063,7 +1187,7 @@ local function set_autocmds()
 			end
 		end,
 	})
-	for _, name in ipairs({ "queue", "videos", "audio" }) do
+	for _, name in ipairs({ "queue", "feeds", "videos", "audio" }) do
 		vim.api.nvim_create_autocmd("CursorMoved", { group = group, buffer = view.panes[name].buf, callback = M.update_preview })
 	end
 	-- The prompt holds one line.
@@ -1125,7 +1249,7 @@ end
 local function build()
 	vim.cmd("tabnew")
 	local first_buf = vim.api.nvim_get_current_buf()
-	view = { tab = vim.api.nvim_get_current_tabpage(), panes = {}, queue_lines = {}, shelves = {} }
+	view = { tab = vim.api.nvim_get_current_tabpage(), panes = {}, queue_lines = {}, feed_lines = {}, shelves = {} }
 	for _, name in ipairs(shelf_names) do
 		view.shelves[name] = { items = {}, lines = {}, by_id = {} }
 	end
@@ -1140,10 +1264,15 @@ local function build()
 	make_pane("results", vim.api.nvim_get_current_win())
 	vim.cmd("rightbelow split")
 	local prompt = make_pane("prompt", vim.api.nvim_get_current_win())
-	-- The audio is split off the videos last, so the results and the prompt span the whole width.
+	-- The audio is split off the videos and the RSS feeds off the downloads last, so the results and
+	-- the prompt span the whole width.
 	vim.api.nvim_win_call(videos, function()
 		vim.cmd("rightbelow vsplit")
 		make_pane("audio", vim.api.nvim_get_current_win())
+	end)
+	vim.api.nvim_win_call(view.panes.queue.win, function()
+		vim.cmd("rightbelow vsplit")
+		make_pane("feeds", vim.api.nvim_get_current_win())
 	end)
 	set_title("prompt")
 	-- The prompt shows one line of text, under the row of its window bar.
@@ -1166,6 +1295,7 @@ function M.open()
 	end
 	set_highlights()
 	queue.ensure_loaded()
+	feeds.load()
 	load_last_search()
 	build()
 	if M.state.query then
@@ -1187,6 +1317,7 @@ function M.open()
 		end
 		render_queue()
 		render_results()
+		render_feeds()
 	end)
 	view.queue_count = #queue.items
 	M.render()
@@ -1197,6 +1328,24 @@ function M.open()
 			thumbnail.get(video.id, function() end)
 		end
 	end
+	for _, item in ipairs(feeds.state.items) do
+		thumbnail.get(item.id, function() end)
+	end
+	if feeds.stale() then
+		fetch_feeds()
+	end
+	-- While the view is open, the feeds are fetched again every feeds_refresh minutes.
+	local period = feeds.refresh_seconds() * 1000
+	view.feeds_timer = vim.uv.new_timer()
+	view.feeds_timer:start(
+		period,
+		period,
+		vim.schedule_wrap(function()
+			if view then
+				fetch_feeds()
+			end
+		end)
+	)
 	-- The cursor starts in the results, and / takes it to the prompt.
 	M.actions.focus("results")
 	vim.cmd("stopinsert")
@@ -1211,6 +1360,8 @@ function M.close()
 	view = nil
 	vim.cmd("stopinsert")
 	closing.unsubscribe()
+	closing.feeds_timer:stop()
+	closing.feeds_timer:close()
 	pcall(vim.api.nvim_del_augroup_by_id, closing.augroup)
 	if closing.panes.preview then
 		image.clear(closing.panes.preview.buf)

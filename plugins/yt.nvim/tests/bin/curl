@@ -3,7 +3,8 @@
 # asked for is written to $YT_STUB_CURL_LOG. An address that matches the extended regular
 # expression $YT_STUB_MISSING fails the way a missing page does and leaves no file, and any other
 # one gets a 1280x720 picture with bars above and below. Several "-o file address" pairs may be
-# given, as with --parallel.
+# given, as with --parallel. The address of an RSS feed prints the feed in $YT_STUB_FEED instead,
+# or fails when $YT_STUB_MISSING matches it.
 [ -n "$YT_STUB_CURL_RUNS" ] && echo run >>"$YT_STUB_CURL_RUNS"
 status=0
 output=""
@@ -12,7 +13,17 @@ while [ $# -gt 0 ]; do
     case "$1" in
     -o) output="$2"; shift ;;
     --parallel-max | --max-time) shift ;;
+    --silent | --show-error | --fail | --location) ;;
     --write-out) write_out=1; shift ;;
+    *feeds/videos.xml*)
+        printf '%s\n' "$1" >>"$YT_STUB_CURL_LOG"
+        if [ -n "$YT_STUB_MISSING" ] && printf '%s' "$1" | grep -Eq "$YT_STUB_MISSING"; then
+            echo "curl: (22) The requested URL returned error: 404" >&2
+            status=22
+        else
+            cat "$YT_STUB_FEED"
+        fi
+        ;;
     http*)
         printf '%s\n' "$1" >>"$YT_STUB_CURL_LOG"
         if [ -n "$YT_STUB_MISSING" ] && printf '%s' "$1" | grep -Eq "$YT_STUB_MISSING"; then

@@ -10,6 +10,8 @@
 # A download prints three progress lines, then makes an empty file named the way --output says. The
 # file ends in .m4a when -f asks for the best audio, in the format --audio-format names when there
 # is one, and in .mp4 otherwise.
+# The page of a handle, such as https://www.youtube.com/@name, prints a channel whose id is
+# UCstub followed by the name.
 #   YT_STUB_EXIT             the code the download ends with, after it made its file (0)
 
 [ -n "$YT_STUB_CALLS" ] && printf '%s\n' "$*" >>"$YT_STUB_CALLS"
@@ -57,6 +59,13 @@ if [ -n "$search" ]; then
     cat "$YT_STUB_SEARCH"
     exit 0
 fi
+
+case "$url" in
+https://www.youtube.com/@*)
+    printf '{"_type": "playlist", "channel_id": "UCstub%s", "entries": []}\n' "${url##*@}"
+    exit 0
+    ;;
+esac
 
 id="${url##*v=}"
 for percent in 10.0 55.5 100.0; do
