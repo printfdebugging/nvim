@@ -173,7 +173,7 @@ local function set_highlights()
 		YtProgress = "DiagnosticWarn",
 		YtFailed = "DiagnosticError",
 		YtDay = "Title",
-		YtChannel = "Identifier",
+		YtChannel = "YtDim",
 	}
 	for name, target in pairs(links) do
 		vim.api.nvim_set_hl(0, name, { link = target, default = true })
