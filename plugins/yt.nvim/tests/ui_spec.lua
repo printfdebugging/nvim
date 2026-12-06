@@ -339,6 +339,12 @@ describe("cutting a title", function()
 		h.eq("...", ui._fit("abcdefghijklmnop", 3))
 	end)
 
+	it("leaves out emoji, which terminals draw in different widths", function()
+		h.eq("ab cd", ui._fit("ab \u{1F635}\u{200D}\u{1F4AB} cd", 30))
+		h.eq("Love it", ui._fit("Love \u{2764}\u{FE0F} it \u{1F44D}\u{1F3FD}", 30))
+		h.eq("plain", ui._fit("plain", 30))
+	end)
+
 	it("counts the cells of wide characters", function()
 		-- Ten characters of Japanese, each two cells wide.
 		local wide = table.concat(vim.tbl_map(vim.fn.nr2char, { 0x65E5, 0x672C, 0x8A9E, 0x306E, 0x30BF, 0x30A4, 0x30C8, 0x30EB, 0x3067, 0x3059 }))

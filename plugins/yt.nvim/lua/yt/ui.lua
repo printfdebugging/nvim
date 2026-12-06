@@ -135,10 +135,47 @@ local function steady(text)
 	return text .. (" "):rep(short) .. "·"
 end
 
--- Cuts a text to at most the given number of cells, ending it with "..." when it is cut. The cells
--- are counted as the terminal draws them, and a text it draws wider than Neovim counts it keeps a
--- cell for the character steady() puts after it.
+-- The code points of emoji, and of the characters that join them or choose how they look. Each
+-- terminal draws them in its own number of cells, and Neovim counts them its own way too, so a line
+-- with an emoji can run over the separator and the thumbnail beside it.
+local emoji_ranges = {
+	{ 0x200D, 0x200D }, -- zero width joiner
+	{ 0x20E3, 0x20E3 }, -- keycap
+	{ 0x2600, 0x27BF }, -- symbols and dingbats
+	{ 0x2B00, 0x2BFF }, -- arrows and stars
+	{ 0xFE0E, 0xFE0F }, -- text and emoji presentation
+	{ 0x1F000, 0x1FAFF }, -- emoji, with the skin tones
+	{ 0xE0020, 0xE007F }, -- tags of flags
+}
+
+local function is_emoji(code)
+	for _, range in ipairs(emoji_ranges) do
+		if code >= range[1] and code <= range[2] then
+			return true
+		end
+	end
+	return false
+end
+
+-- Returns a text without its emoji, with the spaces they leave behind made one.
+local function without_emoji(text)
+	local kept = {}
+	for _, code in ipairs(vim.fn.str2list(text)) do
+		if not is_emoji(code) then
+			kept[#kept + 1] = code
+		end
+	end
+	if #kept == #vim.fn.str2list(text) then
+		return text
+	end
+	return vim.trim((vim.fn.list2str(kept):gsub("  +", " ")))
+end
+
+-- Cuts a text to at most the given number of cells, ending it with "..." when it is cut. Emoji are
+-- left out. The cells are counted as the terminal draws them, and a text it draws wider than Neovim
+-- counts it keeps a cell for the character steady() puts after it.
 local function fit(text, cells)
+	text = without_emoji(text)
 	if terminal_cells(text) ~= vim.fn.strdisplaywidth(text) then
 		cells = cells - 1
 	end
