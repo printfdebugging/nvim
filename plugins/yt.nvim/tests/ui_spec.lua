@@ -798,3 +798,43 @@ describe("the RSS feeds", function()
 		h.ok(coloured == "YtQueued" or coloured == "YtDownloading", "the title takes the colour of its download")
 	end)
 end)
+
+describe("following a channel", function()
+	before_each(function()
+		local dir = fresh()
+		local path = vim.fs.joinpath(dir, "feeds.lua")
+		local file = assert(io.open(path, "w"))
+		file:write("return {\n}\n")
+		file:close()
+		config.options.feeds_file = path
+	end)
+
+	it("adds the channel of a result with + once confirmed, and takes it out with X once confirmed", function()
+		local feeds = require("yt.feeds")
+		ui.open()
+		type_query("git rebase")
+		vim.api.nvim_set_current_win(pane("results").win)
+		vim.api.nvim_win_set_cursor(pane("results").win, { 1, 0 })
+		local confirm, asked = vim.fn.confirm, nil
+		vim.fn.confirm = function(question)
+			asked = question
+			return 2
+		end
+		vim.api.nvim_feedkeys("+", "x", false)
+		h.eq("Add A channel to the feeds?", asked)
+		h.eq({}, feeds.channels({}), "nothing is added without a yes")
+		vim.fn.confirm = function()
+			return 1
+		end
+		vim.api.nvim_feedkeys("+", "x", false)
+		h.eq({ { source = "https://www.youtube.com/feeds/videos.xml?playlist_id=UULFachannel", name = "A channel" } }, feeds.channels({}), "the feed of its long uploads, without the Shorts")
+		h.wait(function()
+			return #feeds.state.items == 2 and not feeds.state.fetching
+		end, "the feeds of the new channel")
+		vim.api.nvim_set_current_win(pane("feeds").win)
+		vim.api.nvim_win_set_cursor(pane("feeds").win, { 2, 0 })
+		vim.api.nvim_feedkeys("X", "x", false)
+		vim.fn.confirm = confirm
+		h.eq({}, feeds.channels({}), "the channel is gone from the feeds file")
+	end)
+end)

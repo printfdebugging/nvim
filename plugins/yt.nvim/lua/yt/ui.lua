@@ -44,6 +44,7 @@ local hint_order = {
 		{ "results", "download", "download" },
 		{ "results", "download_audio", "audio" },
 		{ "results", "more", "more" },
+		{ "results", "add_channel", "follow" },
 		{ "lists", "search", "search" },
 		{ "lists", "toggle_preview", "preview" },
 	},
@@ -54,6 +55,7 @@ local hint_order = {
 		{ "feeds", "download", "download" },
 		{ "feeds", "download_audio", "audio" },
 		{ "feeds", "reload", "reload" },
+		{ "feeds", "remove_channel", "unfollow" },
 		{ "lists", "search", "search" },
 	},
 	videos = { { "library", "play", "play" }, { "library", "delete", "delete" }, { "library", "reload", "reload" }, { "lists", "search", "search" } },
@@ -553,6 +555,49 @@ end
 
 M.actions.reload_feeds = fetch_feeds
 
+-- Adds the channel of a result to the feeds file once it is confirmed, and fetches the feeds again.
+function M.actions.add_channel(target)
+	target = target or M.state.results[M.state.selected]
+	if not target then
+		return
+	end
+	local name = target.channel ~= "" and target.channel or nil
+	if not target.channel_id then
+		vim.notify("This result does not say its channel. Search again to add it.", vim.log.levels.INFO, { title = "yt" })
+		return
+	end
+	if vim.fn.confirm("Add " .. (name or target.channel_id) .. " to the feeds?", "&Yes\n&No", 2) ~= 1 then
+		return
+	end
+	local ok, err = feeds.add_channel(target.channel_id, name or target.channel_id)
+	if not ok then
+		vim.notify((name or target.channel_id) .. ": " .. err, vim.log.levels.WARN, { title = "yt" })
+		return
+	end
+	vim.notify("Added " .. (name or target.channel_id) .. " to the feeds", vim.log.levels.INFO, { title = "yt" })
+	fetch_feeds()
+end
+
+-- Takes the channel of the video under the cursor in the RSS pane out of the feeds file once it is
+-- confirmed, and fetches the feeds again.
+function M.actions.remove_channel(item)
+	item = item or (view and view.feed_lines[vim.api.nvim_win_get_cursor(view.panes.feeds.win)[1]])
+	if not item or not item.source then
+		return
+	end
+	local name = item.channel ~= "" and item.channel or item.source
+	if vim.fn.confirm("Remove " .. name .. " from the feeds?", "&Yes\n&No", 2) ~= 1 then
+		return
+	end
+	local ok, err = feeds.remove_channel(item.source)
+	if not ok then
+		vim.notify(name .. ": " .. err, vim.log.levels.WARN, { title = "yt" })
+		return
+	end
+	vim.notify("Removed " .. name .. " from the feeds", vim.log.levels.INFO, { title = "yt" })
+	fetch_feeds()
+end
+
 -- Lists one half of the library: the files of its kind, grouped by day.
 local function render_shelf(name)
 	local pane = view.panes[name]
@@ -943,6 +988,9 @@ local function set_keymaps()
 	map(results, "n", keys.results.download, actions.download)
 	map(results, "n", keys.results.download_audio, actions.download_audio)
 	map(results, "n", keys.results.more, actions.more)
+	map(results, "n", keys.results.add_channel, function()
+		actions.add_channel()
+	end)
 
 	local queue_buf = view.panes.queue.buf
 	map(queue_buf, "n", keys.downloads.remove, actions.cancel)
@@ -966,6 +1014,9 @@ local function set_keymaps()
 		end
 	end)
 	map(feeds_buf, "n", keys.feeds.reload, actions.reload_feeds)
+	map(feeds_buf, "n", keys.feeds.remove_channel, function()
+		actions.remove_channel()
+	end)
 
 	for _, name in ipairs(shelf_names) do
 		local buf = view.panes[name].buf

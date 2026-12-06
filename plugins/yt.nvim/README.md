@@ -134,8 +134,10 @@ searches and comes back to the results, and Esc comes back without searching.
 | Results | `A` | Downloads the audio alone. It shows in the downloads, marked audio, and in the audio once it is on disk |
 | Downloads | `x` or `d` | Takes the download out of the queue, and stops it |
 | Downloads | `r` | Tries a failed download again |
+| Results | `+` | Adds the channel of the result to the feeds file, once confirmed |
 | RSS | `Enter` | Plays the video under the cursor |
 | RSS | `D`, `A` | Downloads the video, or its audio alone, as in the results |
+| RSS | `X` | Takes the channel of the video out of the feeds file, once confirmed. An entry that shares its line with more is left to you |
 | RSS | `R` | Fetches the feeds again. They are also fetched by themselves every `feeds_refresh` minutes while the view is open |
 | Videos, Audio | `Enter` | Plays the file |
 | Videos, Audio | `x` | Deletes the file, once confirmed |
@@ -234,6 +236,7 @@ require("yt").setup({
 			download = "D", -- add the video to the downloads
 			download_audio = "A", -- add the audio alone to the downloads
 			more = "r", -- add the next page of results to the end
+			add_channel = "+", -- add the channel of the result to the feeds file, once confirmed
 		},
 		downloads = {
 			remove = { "x", "d" }, -- take out of the queue, and stop the download
@@ -245,6 +248,7 @@ require("yt").setup({
 			download = "D", -- add the video to the downloads
 			download_audio = "A", -- add the audio alone to the downloads
 			reload = "R", -- fetch the feeds again
+			remove_channel = "X", -- take the channel out of the feeds file, once confirmed
 		},
 		-- In both halves of the library: the videos and the audio.
 		library = {

@@ -72,6 +72,7 @@ return {
 					download = "D",
 					download_audio = "A",
 					more = "r",
+					add_channel = "+",
 				},
 				downloads = {
 					remove = { "x", "d" },
@@ -82,6 +83,7 @@ return {
 					download = "D",
 					download_audio = "A",
 					reload = "R",
+					remove_channel = "X",
 				},
 				-- In both halves of the library: the videos and the audio.
 				library = {

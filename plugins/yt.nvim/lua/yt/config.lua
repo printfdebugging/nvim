@@ -86,6 +86,7 @@ M.defaults = {
 			download = "D", -- add the video to the downloads
 			download_audio = "A", -- add the audio alone to the downloads
 			more = "r", -- add the next page of results to the end
+			add_channel = "+", -- add the channel of the result to the feeds file, once confirmed
 		},
 		downloads = {
 			remove = { "x", "d" }, -- take out of the queue, and stop the download
@@ -97,6 +98,7 @@ M.defaults = {
 			download = "D", -- add the video to the downloads
 			download_audio = "A", -- add the audio alone to the downloads
 			reload = "R", -- fetch the feeds again
+			remove_channel = "X", -- take the channel out of the feeds file, once confirmed
 		},
 		-- In both halves of the library: the videos and the audio.
 		library = {

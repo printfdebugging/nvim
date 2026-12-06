@@ -90,6 +90,7 @@ function M.result(entry)
 		id = id,
 		title = text_or_nil(entry.title) or id,
 		channel = text_or_nil(entry.channel) or text_or_nil(entry.uploader) or "",
+		channel_id = type(entry.channel_id) == "string" and entry.channel_id:match("^UC[%w_-]+$") or nil,
 		duration = type(entry.duration) == "number" and entry.duration or nil,
 		live = entry.live_status == "is_live" or nil,
 		url = "https://www.youtube.com/watch?v=" .. id,

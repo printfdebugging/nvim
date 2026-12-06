@@ -16,6 +16,7 @@ describe("search", function()
 			id = "aaaaaaaaaa1",
 			title = "Git rebase explained",
 			channel = "A channel",
+			channel_id = "UCachannel",
 			duration = 754,
 			url = "https://www.youtube.com/watch?v=aaaaaaaaaa1",
 		}, results[1])

@@ -125,3 +125,81 @@ describe("the feeds file", function()
 		h.ok(not h.exists(vim.fs.joinpath(config.options.state_dir, "feed-channels.json")), "and not in state_dir")
 	end)
 end)
+
+describe("adding and removing a channel", function()
+	local function feeds_file(text)
+		local dir = h.setup()
+		local path = vim.fs.joinpath(dir, "feeds.lua")
+		if text then
+			local file = assert(io.open(path, "w"))
+			file:write(text)
+			file:close()
+		end
+		config.options.feeds_file = path
+		return path
+	end
+
+	local function read(path)
+		return table.concat(h.read_lines(path), "\n")
+	end
+
+	it("adds the feed of the long uploads before the last }, and keeps the rest of the file", function()
+		local path = feeds_file('-- mine\nreturn {\n\t"@stub", -- a friend\n}\n')
+		h.ok(feeds.add_channel("UCnew", 'New "channel"'))
+		h.eq('-- mine\nreturn {\n\t"@stub", -- a friend\n\t{ url = "https://www.youtube.com/feeds/videos.xml?playlist_id=UULFnew", name = "New \\"channel\\"" },\n}', read(path))
+		h.eq('New "channel"', feeds.channels({})[2].name)
+	end)
+
+	it("makes the feeds file when there is none yet", function()
+		local path = feeds_file()
+		h.ok(feeds.add_channel("UCnew", "New"))
+		h.eq({ { source = "https://www.youtube.com/feeds/videos.xml?playlist_id=UULFnew", name = "New" } }, feeds.channels({}))
+		h.ok(h.exists(path))
+	end)
+
+	it("adds nothing for a channel that is in the feeds already", function()
+		feeds_file('return { "UCnew" }\n')
+		local ok, err = feeds.add_channel("UCnew", "New")
+		h.eq(nil, ok)
+		h.eq("already in the feeds", err)
+	end)
+
+	it("needs a feeds file to add to", function()
+		h.setup()
+		local ok, err = feeds.add_channel("UCnew", "New")
+		h.eq(nil, ok)
+		h.ok(err:find("feeds_file", 1, true))
+	end)
+
+	it("removes the line of a channel, and keeps the rest of the file", function()
+		local path = feeds_file('return {\n\t-- keep me\n\t{ url = "UCone", name = "One" },\n\t"UCtwo",\n}\n')
+		h.ok(feeds.remove_channel("UCone"))
+		h.eq('return {\n\t-- keep me\n\t"UCtwo",\n}', read(path))
+		h.ok(feeds.remove_channel("UCtwo"))
+		h.eq({}, feeds.channels({}))
+	end)
+
+	it("leaves an entry that shares its line with more to be removed by hand", function()
+		local path = feeds_file('return { "UCone", "UCtwo" }\n')
+		local ok, err = feeds.remove_channel("UCone")
+		h.eq(nil, ok)
+		h.ok(err:find("by hand", 1, true), err)
+		h.eq('return { "UCone", "UCtwo" }', read(path))
+	end)
+end)
+
+describe("a fetch asked for while one runs", function()
+	it("is made once that one has ended, so a channel added meanwhile is fetched too", function()
+		h.setup({ feeds = { "UCone" } })
+		local calls = 0
+		feeds.fetch(function()
+			calls = calls + 1
+		end)
+		config.options.feeds = { "UCone", "UCtwo" }
+		feeds.fetch(function() end)
+		h.wait(function()
+			return calls == 2 and not feeds.state.fetching
+		end, "the second fetch")
+		h.eq(2, #h.read_lines(vim.env.YT_STUB_CURL_LOG) - 1, "the second fetch reads both channels")
+	end)
+end)

@@ -239,10 +239,18 @@ end
 
 -- Fetches every feed at once, and calls back when all of them have answered. The videos of the feeds
 -- that answered replace the ones on hand, newest first.
+-- A fetch asked for while one runs is made once that one has ended, so a channel added meanwhile is
+-- fetched too. Each fetch has a number, and a fetch that is no longer the last one leaves the videos
+-- on hand as they are.
+local generation = 0
+
 function M.fetch(callback)
 	if M.state.fetching then
+		M.state.fetch_again = true
 		return
 	end
+	generation = generation + 1
+	local this_fetch = generation
 	local errors = {}
 	local channels = M.channels(errors)
 	if #channels == 0 then
@@ -258,7 +266,7 @@ function M.fetch(callback)
 			errors[#errors + 1] = err
 		end
 		pending = pending - 1
-		if pending > 0 then
+		if pending > 0 or this_fetch ~= generation then
 			return
 		end
 		table.sort(items, function(a, b)
@@ -270,6 +278,10 @@ function M.fetch(callback)
 			files.write(cache_file(), vim.json.encode({ items = items, fetched_at = M.state.fetched_at }))
 		end
 		callback()
+		if M.state.fetch_again then
+			M.state.fetch_again = false
+			M.fetch(callback)
+		end
 	end
 	for _, channel in ipairs(channels) do
 		local label = channel.name or channel.source
@@ -278,6 +290,7 @@ function M.fetch(callback)
 				fetch_feed(url, function(found, fetch_err)
 					for _, item in ipairs(found or {}) do
 						item.channel = channel.name or item.channel
+						item.source = channel.source
 					end
 					done(found, fetch_err and (label .. ": " .. fetch_err))
 				end)
@@ -294,7 +307,110 @@ function M.fetch(callback)
 	end
 end
 
+-- The address of the feed of the long uploads of a channel, by its id.
+function M.channel_feed(channel_id)
+	return M.feed_url(channel_id)
+end
+
+local function read_text(path)
+	local file = io.open(path, "r")
+	if not file then
+		return nil
+	end
+	local text = file:read("*a")
+	file:close()
+	return text
+end
+
+-- Writes the feeds file, and runs it. A file that no longer runs is put back as it was, and the
+-- reason is returned.
+local function write_checked(path, text, before)
+	local ok, err = files.write(path, text)
+	if not ok then
+		return nil, tostring(err)
+	end
+	local _, run_err = file_entries(path)
+	if run_err then
+		if before then
+			files.write(path, before)
+		else
+			os.remove(path)
+		end
+		return nil, "the feeds file would not run after the change, so it is left as it was: " .. run_err
+	end
+	return true
+end
+
+-- Adds a channel to the feeds file, as the feed of its long uploads with its name. The entry goes on
+-- a line of its own before the last } of the file, so the rest of the file stays as it is. Returns
+-- true, or nothing and the reason.
+function M.add_channel(channel_id, name)
+	local path = M.file_path()
+	if not path then
+		return nil, "set feeds_file to add channels"
+	end
+	local url = M.channel_feed(channel_id)
+	for _, channel in ipairs(M.channels({})) do
+		if channel.source == channel_id or M.feed_url(channel.source) == url then
+			return nil, "already in the feeds"
+		end
+	end
+	local entry = ("\t{ url = %q, name = %q },\n"):format(url, name)
+	local before = read_text(path)
+	local text
+	if not before then
+		text = "return {\n" .. entry .. "}\n"
+	else
+		local last = before:match(".*()}")
+		if not last then
+			return nil, "the feeds file has no } to add the channel before"
+		end
+		local line_start = last
+		while line_start > 1 and before:sub(line_start - 1, line_start - 1) ~= "\n" do
+			line_start = line_start - 1
+		end
+		-- A } with more than spaces before it on its line gets the entry on a line of its own.
+		if before:sub(line_start, last - 1):match("%S") then
+			text = before:sub(1, last - 1) .. "\n" .. entry .. before:sub(last)
+		else
+			text = before:sub(1, line_start - 1) .. entry .. before:sub(line_start)
+		end
+	end
+	return write_checked(path, text, before)
+end
+
+-- Removes the entry of a channel from the feeds file: the one line that holds it, when that line
+-- holds nothing else. Returns true, or nothing and the reason.
+function M.remove_channel(source)
+	local path = M.file_path()
+	local before = path and read_text(path)
+	if not before then
+		return nil, "it is not in the feeds file"
+	end
+	local quoted = '"' .. source .. '"'
+	local lines, found = vim.split(before, "\n", { plain = true }), {}
+	for index, line in ipairs(lines) do
+		if line:find(quoted, 1, true) then
+			found[#found + 1] = index
+		end
+	end
+	if #found == 0 then
+		local in_option = vim.iter(config.options.feeds):any(function(entry)
+			return entry == source or (type(entry) == "table" and entry.url == source)
+		end)
+		return nil, in_option and "it is in the feeds option of setup(), so remove it there" or "it is not in the feeds file"
+	end
+	local line = lines[found[1]]
+	local alone = line:match("^%s*{.*}%s*,?%s*$") or line:match('^%s*"[^"]*"%s*,?%s*$')
+	if #found > 1 or not alone or select(2, line:gsub("url%s*=", "")) > 1 then
+		return nil, "its entry shares its line with more, so remove it in the feeds file by hand"
+	end
+	table.remove(lines, found[1])
+	return write_checked(path, table.concat(lines, "\n"), before)
+end
+
 function M._reset()
+	generation = generation + 1
 	M.state = { items = {}, fetched_at = nil, fetching = false, errors = {}, loaded = false }
 	channel_ids, channel_ids_file = nil, nil
 end
