@@ -256,7 +256,12 @@ function M._detect(cb)
     -- Workaround: Query tmux directly for the terminal name instead of sending escape sequences.
     -- See: https://github.com/folke/snacks.nvim/issues/2332
     local ok, out = pcall(vim.fn.system, { "tmux", "show", "-g", "extended-keys" })
-    if ok and vim.trim(out):find(" on$") then
+    -- After su, the tmux server of the user who started it refuses the connection, and the
+    -- terminal's reply to the query below would leak into the buffer as typed text.
+    if not ok or vim.v.shell_error ~= 0 then
+      return vim.schedule(on_done)
+    end
+    if vim.trim(out):find(" on$") then
       ok, out = pcall(vim.fn.system, { "tmux", "display-message", "-p", "#{client_termname}" })
       if ok then
         ret.terminal = vim.trim(out):gsub("^xterm%-", "")
