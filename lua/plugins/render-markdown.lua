@@ -438,6 +438,15 @@ return {
 			completions = {
 				lsp = { enabled = true },
 			},
+			-- Hover floats (lspsaga) are sized to the raw text, so the indent of a heading's section
+			-- pushes every line past the right edge and the last columns wrap. Those buffers are not
+			-- listed; notes opened from disk are. buftype cannot tell them apart, as lspsaga sets it
+			-- after the filetype, when the config of the buffer is already resolved.
+			overrides = {
+				buflisted = {
+					[false] = { indent = { enabled = false } },
+				},
+			},
 		})
 	end,
 }
