@@ -507,6 +507,73 @@ function M.rows(lines)
 	return rows
 end
 
+-- The row each window's cursor was on when it last moved, so a row of dots is passed over in the
+-- direction the cursor came from.
+local cursor_rows = {}
+
+local function dots_only(line)
+	return line ~= nil and line:find("%.%.") ~= nil and line:match("^[%s%.]+$") ~= nil
+end
+
+-- Keeps the cursor off the dots of image boxes and galleries. On a row of a box with text beside
+-- it, the cursor stays on the side of the text. A row of only dots, as a box in the middle or the
+-- dots under a gallery, is passed over to the next row of text in the direction of travel.
+function M.keep_cursor_off_dots()
+	local win = vim.api.nvim_get_current_win()
+	local buf = vim.api.nvim_win_get_buf(win)
+	local cursor = vim.api.nvim_win_get_cursor(win)
+	local previous = cursor_rows[win]
+	cursor_rows[win] = cursor[1]
+	local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1] or ""
+	if not line:find("%.%.") then
+		return
+	end
+
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local textwidth = textwidth_of(vim.bo[buf].textwidth)
+	local insert = vim.fn.mode():match("^[iR]") ~= nil
+	for _, box in ipairs(M.find(lines, textwidth)) do
+		if cursor[1] >= box.first and cursor[1] <= box.last and box.side ~= "centre" then
+			local col = cursor[2]
+			if box.side == "left" and #line < box.width + #M.GAP and vim.bo[buf].modifiable then
+				-- A row written before rows kept their gap gets it, so the cursor has a place there.
+				line = M.line_of(box, M.text_of(box, line), textwidth)
+				pcall(vim.cmd.undojoin)
+				vim.api.nvim_buf_set_lines(buf, cursor[1] - 1, cursor[1], false, { line })
+			end
+			if box.side == "left" then
+				local start = box.width + #M.GAP
+				local last = insert and #line or math.max(#line - 1, 0)
+				col = math.max(col, math.min(start, last))
+			else
+				local dots = (line:find("%.%.+%s*$") or #line + 1) - 1
+				col = math.min(col, math.max(dots - 1, 0))
+			end
+			if col ~= cursor[2] then
+				vim.api.nvim_win_set_cursor(win, { cursor[1], col })
+			end
+			return
+		end
+	end
+
+	if not dots_only(line) then
+		return
+	end
+
+	local step = previous and previous > cursor[1] and -1 or 1
+	for _, direction in ipairs({ step, -step }) do
+		local row = cursor[1]
+		while dots_only(lines[row]) do
+			row = row + direction
+		end
+		if lines[row] then
+			cursor_rows[win] = row
+			vim.api.nvim_win_set_cursor(win, { row, 0 })
+			return
+		end
+	end
+end
+
 -- Called for 'formatexpr'. Typing beside a box is wrapped by the TextChangedI handler, so the wrap
 -- nvim does at 'textwidth' is turned off there, and left to nvim everywhere else.
 function M.formatexpr()

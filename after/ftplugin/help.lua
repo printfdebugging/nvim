@@ -30,6 +30,15 @@ vim.api.nvim_create_autocmd("TextChangedI", {
 	end,
 })
 
+-- The cursor never stands on the dots that mark where an image is drawn.
+vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "InsertEnter" }, {
+	buffer = buf,
+	group = "HelpBox" .. buf,
+	callback = function()
+		helpbox.keep_cursor_off_dots()
+	end,
+})
+
 local function box_key(mode, lhs, handler)
 	local fallback = vim.keycode(lhs)
 	vim.keymap.set(mode, lhs, function()
@@ -41,6 +50,7 @@ end
 
 box_key("i", "<CR>", helpbox.enter)
 box_key("n", "o", helpbox.open_below)
+
 
 -- nvim-autopairs maps Backspace in each buffer after this file runs, so the box's Backspace is
 -- mapped on InsertEnter instead, and hands every other Backspace to the mapping it replaced.
