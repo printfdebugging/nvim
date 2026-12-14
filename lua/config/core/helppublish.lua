@@ -11,9 +11,8 @@ local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, 
 
 -- The same layout values as helpimages, so an image stands on the same cells as in the terminal.
 local margin = 3
-local gallery_height = 10
-local gallery_gap = 2
-local gallery_columns = 3
+-- The images in a row of a gallery written as links on lines next to each other.
+local link_gallery_columns = 3
 
 -- The size of a cell in pixels: the terminal's, as snacks measures it for helpimages, so an image
 -- covers the lines it covers there. help.js sets the line height to the same height over width.
@@ -473,9 +472,9 @@ local function new_palette()
 	return palette
 end
 
--- The image links of a buffer, as helpimages finds them: a link whose first word names a file in
--- the assets directory, and whether it stands alone on its line with blank lines under it. Lines of
--- hashes count as blank, as they are the lines a gallery covers.
+-- The image links of a buffer, as helpimages finds them: a link whose first word names an image or
+-- a .gallery file in the assets directory, and whether it stands alone on its line with blank
+-- lines under it. Lines of hashes count as blank, as they are the lines a gallery covers.
 local function find_images(lines, dir, code_rows)
 	local found = {}
 	for index, line in ipairs(lines) do
@@ -490,7 +489,8 @@ local function find_images(lines, dir, code_rows)
 
 			local name = inner:match("^(%S+)")
 			local extension = name and name:match("%.(%w+)$")
-			local path = extension and formats[extension:lower()] and vim.fs.joinpath(dir, "assets", name)
+			local gallery = extension ~= nil and extension:lower() == "gallery"
+			local path = extension and (formats[extension:lower()] or gallery) and vim.fs.joinpath(dir, "assets", name)
 			if path and vim.uv.fs_stat(path) then
 				local alone = (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$") ~= nil
 				local blank = 0
@@ -505,6 +505,7 @@ local function find_images(lines, dir, code_rows)
 					last = last,
 					name = name,
 					path = path,
+					gallery = gallery,
 					width = tonumber(inner:match("width=(%d+)")),
 					height = tonumber(inner:match("height=(%d+)")),
 				})
@@ -520,7 +521,10 @@ local function group_images(links)
 	local at = 1
 	while at <= #links do
 		local group = { links[at] }
-		while links[at].alone and links[at].blank == 0 and links[at + 1] and links[at + 1].alone and links[at + 1].row == links[at].row + 1 do
+		local function joins(link, next_link)
+			return not link.gallery and not next_link.gallery and link.alone and link.blank == 0 and next_link.alone and next_link.row == link.row + 1
+		end
+		while links[at + 1] and joins(links[at], links[at + 1]) do
 			at = at + 1
 			table.insert(group, links[at])
 		end
@@ -531,9 +535,27 @@ local function group_images(links)
 	return groups
 end
 
--- Lays out the images in cells, as helpimages does. An image with a block of hashes under its link
--- stands on its hashes. A gallery starts on its first link and covers the lines under its last link,
--- hashes or blank, and any other image covers the blank lines under its link. Returns where each
+-- The images of a gallery, laid out by helpgallery in fractions of a cell, as placements from the
+-- given row and column of its top left cell. Without a column the gallery stands in the middle of
+-- the room, which starts at the margin.
+local function gallery_placements(placements, gallery, dir, row, col, room)
+	local aspects, links = {}, {}
+	for index, name in ipairs(gallery.images) do
+		links[index] = { name = name, path = vim.fs.joinpath(dir, name) }
+		aspects[index] = aspect(links[index].path)
+	end
+	local layout = require("config.core.helpgallery").layout(gallery, aspects, room, true)
+	col = col or margin + (room - layout.width) / 2
+	for index, item in pairs(layout.items) do
+		table.insert(placements, { link = links[index], row = row + item.row, col = col + item.col, width = item.width, height = item.height })
+	end
+	return layout
+end
+
+-- Lays out the images in cells, as helpimages does. An image or a gallery with a block of hashes
+-- under its link stands on its hashes. A gallery written as links on lines next to each other
+-- starts on its first link and covers the lines under its last link, hashes or blank, and any
+-- other image covers the blank lines under its link. Returns where each
 -- image stands, the blank lines to add or, with a negative count, to drop, so an image that is not
 -- in a block keeps one spare line under it, and the rows whose hashes a gallery covers.
 local function layout_images(groups, lines, textwidth)
@@ -551,7 +573,13 @@ local function layout_images(groups, lines, textwidth)
 	for _, group in ipairs(groups) do
 		local first, last = group[1], group[#group]
 		local box = #group == 1 and first.alone and boxes[first.row]
-		if box then
+		local gallery = box and box.gallery and require("config.core.helpgallery").read(first.path)
+		if gallery then
+			gallery_placements(placements, gallery, vim.fs.dirname(first.path), box.first - 1, box.column, room)
+			for covered_row = box.first - 1, box.last - 1 do
+				covered_rows[covered_row] = true
+			end
+		elseif box then
 			-- Hashes on the right stand at the margin, where helpimages draws the image.
 			local col = box.side == "right" and math.max(0, textwidth - box.width) or box.column
 			-- The image fills the rows of the box but the spare ones under it.
@@ -577,40 +605,21 @@ local function layout_images(groups, lines, textwidth)
 				table.insert(inserts, { after = math.min(first.row + first.blank, first.row + height), count = height - first.blank })
 			end
 		elseif #group > 1 then
-			local row = first.row
-			for start = 1, #group, gallery_columns do
-				local count = math.min(gallery_columns, #group - start + 1)
-				local gaps = (count - 1) * gallery_gap
-				local aspects, total = {}, 0
-				for at = start, start + count - 1 do
-					aspects[at] = aspect(group[at].path)
-					total = total + aspects[at] * gallery_height
+			local gallery = { rows = {}, images = {} }
+			for at, link in ipairs(group) do
+				gallery.images[at] = link.name
+				if (at - 1) % link_gallery_columns == 0 then
+					table.insert(gallery.rows, { height = require("config.core.helpgallery").ROW_HEIGHT, first = at })
 				end
-
-				local height = gallery_height
-				if total + gaps > room then
-					height = math.max(1, math.floor(gallery_height * (room - gaps) / total))
-				end
-
-				local widths, used = {}, gaps
-				for at = start, start + count - 1 do
-					widths[at] = aspects[at] * height
-					used = used + widths[at]
-				end
-
-				local column = margin + (room - used) / 2
-				for at = start, start + count - 1 do
-					table.insert(placements, { link = group[at], row = row, col = column, width = widths[at], height = height })
-					column = column + widths[at] + gallery_gap
-				end
-				row = row + height + 1
+				gallery.rows[#gallery.rows].last = at
 			end
+			local layout = gallery_placements(placements, gallery, vim.fs.dirname(first.path), first.row, nil, room)
 
 			for covered_row = first.row, last.row + last.blank do
 				covered_rows[covered_row] = true
 			end
 
-			local covered = row - 2 - first.row
+			local covered = layout.height - 1
 			local area = last.row - first.row + last.blank
 			if covered + 1 > area then
 				table.insert(inserts, { after = last.row + last.blank, count = covered + 1 - area })
@@ -943,9 +952,13 @@ local function render(note, tags, palette, out, config)
 		else
 			link_range(link.row, link.first, link.last, "assets/" .. url_escape(link.name))
 		end
-		local target = vim.fs.joinpath(out, note.rel, "assets", link.name)
-		vim.fn.mkdir(vim.fs.dirname(target), "p")
-		vim.uv.fs_copyfile(link.path, target)
+		-- A gallery is copied as its images.
+		local gallery = link.gallery and require("config.core.helpgallery").read(link.path)
+		for _, name in ipairs(gallery and gallery.images or { link.name }) do
+			local target = vim.fs.joinpath(out, note.rel, "assets", name)
+			vim.fn.mkdir(vim.fs.dirname(target), "p")
+			vim.uv.fs_copyfile(vim.fs.joinpath(vim.fs.dirname(link.path), name), target)
+		end
 	end
 
 	-- An image hides the link it is drawn for at any conceal level.
