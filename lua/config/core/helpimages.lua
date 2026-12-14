@@ -608,9 +608,27 @@ local function draw_boxes(buf, old, new, textwidth)
 	end
 
 	if resize then
+		-- The box is found again when the resize runs, as the lines may have changed since, as when
+		-- its link is edited again first. A box that is gone or moved is laid out on the next pass.
 		vim.schedule(function()
-			if vim.api.nvim_buf_is_valid(buf) then
-				helpbox.resize(buf, resize.box, resize.width, resize.height, resize.side)
+			if not vim.api.nvim_buf_is_valid(buf) then
+				return
+			end
+			local _, now = helpbox.snapshot(buf)
+			for _, box in ipairs(now) do
+				if box.link == resize.box.link and box.name == resize.box.name then
+					helpbox.resize(buf, box, resize.width, resize.height, resize.side)
+					-- A box that took its new size is drawn at once, as the window it changed in may
+					-- not be the current one, where a change is drawn on the next TextChanged.
+					local _, after = helpbox.snapshot(buf)
+					for _, resized in ipairs(after) do
+						local rows = resized.last - resized.first + 1
+						if resized.link == box.link and resized.width == resize.width and rows == resize.height and resized.side == resize.side then
+							render(buf)
+						end
+					end
+					return
+				end
 			end
 		end)
 	end

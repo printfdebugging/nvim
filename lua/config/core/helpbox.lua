@@ -87,7 +87,8 @@ function M.text_of(box, line)
 	if box.side == "centre" then
 		return ""
 	elseif box.side == "left" then
-		return vim.trim(line:sub(box.width + 1))
+		-- The text starts after the gap, so a hash right after the hashes of the box is one of them.
+		return vim.trim((line:sub(box.width + 1):gsub("^#+", "")))
 	end
 	local last = line:find("##+%s*$")
 	return vim.trim(line:sub(1, (last or #line + 1) - 1))
