@@ -1162,9 +1162,11 @@ function M.open_image(path)
 	return true
 end
 
--- The buffer, row and screen column of the cell under the mouse, with the row counted from one and
--- the column from zero, or nil off the text of a window. The column counts cells on the screen, so
--- it holds past the end of a line too, where an image of a gallery is drawn beside a short link.
+-- The buffer, row and column of the cell under the mouse, with the row counted from one and the
+-- column from zero, or nil off the text of a window. The column counts cells on the screen, so it
+-- holds past the end of a line too, where an image of a gallery is drawn beside a short link. The
+-- fourth value is getmousepos(), and the fifth the column from the first column of the window's
+-- text, as the screen shows it whatever the line is scrolled sideways.
 function M.mouse_cell()
 	local mouse = vim.fn.getmousepos()
 	if mouse.winid == 0 or mouse.line == 0 then
@@ -1174,13 +1176,25 @@ function M.mouse_cell()
 	local leftcol = vim.api.nvim_win_call(mouse.winid, function()
 		return vim.fn.winsaveview().leftcol
 	end)
-	return vim.api.nvim_win_get_buf(mouse.winid), mouse.line, mouse.wincol - 1 - info.textoff + leftcol, mouse
+	local screen_col = mouse.wincol - 1 - info.textoff
+	return vim.api.nvim_win_get_buf(mouse.winid), mouse.line, screen_col + leftcol, mouse, screen_col
 end
 
 -- A click on an image opens its file in a split on the right. Any other click is a plain click.
 function M.click()
-	local buf, row, col = M.mouse_cell()
-	local path = buf and vim.bo[buf].filetype == "help" and M.image_at(buf, row, col)
+	local buf, row, col, _, screen_col = M.mouse_cell()
+	if not buf or vim.bo[buf].filetype ~= "help" then
+		return false
+	end
+	-- The image drawn on the cell, and else the image whose box or link the cell is on.
+	local path
+	local link = require("config.core.helpimages").link_at(buf, row, screen_col)
+	if link then
+		local line = vim.api.nvim_buf_get_lines(buf, link.row - 1, link.row, false)[1] or ""
+		local name = line:sub(link.first + 2, link.last):match("^(%S+)")
+		path = name and vim.fs.joinpath(vim.fs.dirname(vim.api.nvim_buf_get_name(buf)), "assets", name)
+	end
+	path = path or M.image_at(buf, row, col)
 	return path and M.open_image(path) or false
 end
 

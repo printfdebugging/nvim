@@ -685,11 +685,11 @@ end
 
 -- A right click on an image opens its panel. Returns false for a click anywhere else.
 function M.open_at_mouse()
-	local note, row, col, mouse = require("config.core.helpbox").mouse_cell()
+	local note, row, _, mouse, screen_col = require("config.core.helpbox").mouse_cell()
 	if not note or vim.bo[note].filetype ~= "help" then
 		return false
 	end
-	local link = require("config.core.helpimages").link_at(note, row, col)
+	local link = require("config.core.helpimages").link_at(note, row, screen_col)
 	if not link then
 		return false
 	end
@@ -701,8 +701,7 @@ function M.open_at_cursor()
 	local win = vim.api.nvim_get_current_win()
 	local note = vim.api.nvim_get_current_buf()
 	local cursor = vim.api.nvim_win_get_cursor(win)
-	-- No image covers a column left of the window, so only a link on the row is found.
-	local link = require("config.core.helpimages").link_at(note, cursor[1], -1)
+	local link = require("config.core.helpimages").link_at(note, cursor[1])
 	if not link then
 		return false
 	end

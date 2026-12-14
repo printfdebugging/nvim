@@ -851,28 +851,51 @@ function render(buf)
 	end
 end
 
--- The link of the image drawn on a cell of a buffer, or of the image whose link is on that row:
--- { row, first, last, gallery }, with the row counted from one and first and last the columns of
--- its two bars, counted from zero. The cell's column is counted from zero.
--- An image drawn on the cell wins over a link on its row, as the images of a gallery are drawn over
--- the rows of its links.
-function M.link_at(buf, row, col)
-	local on_row
-	for _, placement in pairs(placed[buf] or {}) do
-		local options = placement.options
-		local range = options and options.range
-		if range and range[3] == range[1] then
-			local link = { row = range[1], first = range[2], last = range[4] - 1, gallery = placement.gallery and not placement.box or false }
-			local at = options.at
-			if at and row >= at[1] and row < at[1] + options.max_height and col >= at[2] and col < at[2] + options.max_width then
-				return link
-			end
-			if row == link.row then
-				on_row = link
+-- The placement whose image is drawn on a cell of a row. Snacks draws each row of an image as a
+-- mark that starts at a fixed column of the window's text and holds one placeholder character for
+-- each cell, in the highlight SnacksImage followed by the id of its placement.
+local function placement_on_cell(buf, row, col)
+	local snacks_namespace = vim.api.nvim_get_namespaces()["snacks.image"]
+	if not snacks_namespace then
+		return nil
+	end
+	for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, snacks_namespace, { row - 1, 0 }, { row - 1, -1 }, { details = true })) do
+		local details = mark[4]
+		local chunk = details.virt_text and details.virt_text[1]
+		local id = chunk and type(chunk[2]) == "string" and chunk[2]:match("^SnacksImage(%d+)$")
+		local start = details.virt_text_win_col
+		if id and start and col >= start and col < start + vim.fn.strwidth(chunk[1]) then
+			for _, placement in pairs(placed[buf] or {}) do
+				if placement.id == tonumber(id) then
+					return placement
+				end
 			end
 		end
 	end
-	return on_row
+end
+
+local function link_of(placement)
+	local range = placement.options and placement.options.range
+	if range and range[3] == range[1] then
+		return { row = range[1], first = range[2], last = range[4] - 1, gallery = placement.gallery and not placement.box or false }
+	end
+end
+
+-- The link of an image of a buffer: { row, first, last, gallery }, with the row counted from one and
+-- first and last the columns of its two bars, counted from zero. With a column, the link of the
+-- image drawn on that cell of the row, the column counted from zero from the first column of the
+-- window's text. Without one, the link on the row.
+function M.link_at(buf, row, col)
+	if col then
+		local placement = placement_on_cell(buf, row, col)
+		return placement and link_of(placement)
+	end
+	for _, placement in pairs(placed[buf] or {}) do
+		local link = link_of(placement)
+		if link and link.row == row then
+			return link
+		end
+	end
 end
 
 function M.setup()
