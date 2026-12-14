@@ -1,6 +1,7 @@
 -- Writes the Atom feed of a published site: an item for each new note, each new dated entry, and
 -- each day a note changed, with the sections that changed. What was published last time is kept
--- in feed-state.json at the root of the site, so a rebuilt build folder keeps the history.
+-- in feed-state.lua at the root of the site, so a rebuilt build folder keeps the history. The file
+-- returns a Lua table, indented and with its keys in order, so a change to it reads as a diff.
 
 local M = {}
 
@@ -137,20 +138,75 @@ local function split(note)
 	return result, order, entries
 end
 
-local function read_state(path)
-	local file = io.open(path, "rb")
-	if not file then
-		return { notes = {}, items = {} }
+-- The state in feed-state.lua in root, or in feed-state.json, where it was kept before.
+local function read_state(root)
+	local state
+	local chunk = loadfile(vim.fs.joinpath(root, "feed-state.lua"))
+	if chunk then
+		-- The file is a table and nothing more, so it runs with no globals.
+		local ok, value = pcall(setfenv(chunk, {}))
+		state = ok and value or nil
+	else
+		local file = io.open(vim.fs.joinpath(root, "feed-state.json"), "rb")
+		if file then
+			local ok, value = pcall(vim.json.decode, file:read("*a"))
+			file:close()
+			state = ok and value or nil
+		end
 	end
-
-	local ok, state = pcall(vim.json.decode, file:read("*a"))
-	file:close()
-	if not ok or type(state) ~= "table" then
+	if type(state) ~= "table" then
 		return { notes = {}, items = {} }
 	end
 	state.notes = state.notes or {}
 	state.items = state.items or {}
 	return state
+end
+
+local lua_keywords = {}
+for word in ("and break do else elseif end false for function goto if in local nil not or repeat return then true until while"):gmatch("%a+") do
+	lua_keywords[word] = true
+end
+
+-- A value as Lua source, a table with one entry on each line, its keys in order and nested tables
+-- indented under it, and a string on one line with its control characters escaped.
+local function lua_source(value, indent)
+	if type(value) == "string" then
+		local escapes = { ["\\"] = "\\\\", ['"'] = '\\"', ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+		return '"' .. value:gsub('[%c"\\]', function(char)
+			return escapes[char] or ("\\%03d"):format(char:byte())
+		end) .. '"'
+	elseif type(value) ~= "table" then
+		return (type(value) == "number" or type(value) == "boolean") and tostring(value) or "nil"
+	elseif next(value) == nil then
+		return "{}"
+	end
+
+	local inner = indent .. "  "
+	local entries = {}
+	if vim.islist(value) then
+		for _, item in ipairs(value) do
+			table.insert(entries, inner .. lua_source(item, inner))
+		end
+	else
+		local keys = vim.tbl_keys(value)
+		table.sort(keys, function(a, b)
+			return tostring(a) < tostring(b)
+		end)
+		for _, key in ipairs(keys) do
+			local bare = type(key) == "string" and key:match("^[%a_][%w_]*$") and not lua_keywords[key]
+			local name = bare and key or "[" .. lua_source(key, inner) .. "]"
+			table.insert(entries, inner .. name .. " = " .. lua_source(value[key], inner))
+		end
+	end
+	return "{\n" .. table.concat(entries, ",\n") .. ",\n" .. indent .. "}"
+end
+
+-- Writes the state to feed-state.lua in root, in place of a feed-state.json kept before.
+local function write_state(root, state)
+	local file = assert(io.open(vim.fs.joinpath(root, "feed-state.lua"), "wb"))
+	file:write("return " .. lua_source(state, "") .. "\n")
+	file:close()
+	os.remove(vim.fs.joinpath(root, "feed-state.json"))
 end
 
 local function changed_lines(old, new)
@@ -163,12 +219,11 @@ local function changed_lines(old, new)
 	return added, removed
 end
 
--- Updates feed-state.json in root with the notes as they are now, and writes feed.xml into out.
+-- Updates feed-state.lua in root with the notes as they are now, and writes feed.xml into out.
 -- Each note is { rel, title, url, lines, headings, description, changed }, headings a map from a
 -- zero based row to its level, and changed the time of the file in Atom's form.
 function M.update(root, out, config, notes)
-	local state_path = vim.fs.joinpath(root, "feed-state.json")
-	local state = read_state(state_path)
+	local state = read_state(root)
 	local items_by_id = {}
 	for _, item in ipairs(state.items) do
 		items_by_id[item.id] = item
@@ -257,10 +312,7 @@ function M.update(root, out, config, notes)
 		return a.id < b.id
 	end)
 
-	-- The state is written indented and with its keys in order, so a change to it reads as a diff.
-	local file = assert(io.open(state_path, "wb"))
-	file:write(vim.json.encode(state, { indent = "  ", sort_keys = true }) .. "\n")
-	file:close()
+	write_state(root, state)
 
 	-- A note that turned private takes its items out of the feed, though the state keeps them.
 	local base = config.url:gsub("/$", "")
