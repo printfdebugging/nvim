@@ -472,7 +472,8 @@ local function new_palette()
 end
 
 -- The image links of a buffer, as helpimages finds them: a link whose first word names a file in
--- the assets directory, and whether it stands alone on its line with blank lines under it.
+-- the assets directory, and whether it stands alone on its line with blank lines under it. Lines of
+-- dots count as blank, as they are the lines a gallery covers.
 local function find_images(lines, dir, code_rows)
 	local found = {}
 	for index, line in ipairs(lines) do
@@ -491,7 +492,7 @@ local function find_images(lines, dir, code_rows)
 			if path and vim.uv.fs_stat(path) then
 				local alone = (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$") ~= nil
 				local blank = 0
-				while alone and lines[index + blank + 1] and lines[index + blank + 1]:match("^%s*$") do
+				while alone and lines[index + blank + 1] and lines[index + blank + 1]:match("^[%s%.]*$") do
 					blank = blank + 1
 				end
 				table.insert(found, {
@@ -528,17 +529,30 @@ local function group_images(links)
 	return groups
 end
 
--- Lays out the images as helpimages does, in cells. Returns where each image stands, and the blank
--- lines to add or, with a negative count, to drop, so each image keeps one spare line under it.
-local function layout_images(groups, textwidth)
+-- Lays out the images in cells, as helpimages does. An image with a block of dots under its link
+-- stands on its dots. A gallery starts on its first link and covers the lines under its last link,
+-- dots or blank, and any other image covers the blank lines under its link. Returns where each
+-- image stands, the blank lines to add or, with a negative count, to drop, so an image that is not
+-- in a block keeps one spare line under it, and the rows whose dots a gallery covers.
+local function layout_images(groups, lines, textwidth)
 	local placements = {}
 	local inserts = {}
+	local covered_rows = {}
 	local limits = image_limits()
 	local room = textwidth - 2 * margin
+	local boxes = {}
+	for _, box in ipairs(require("config.core.helpbox").find(lines, textwidth)) do
+		boxes[box.link - 1] = box
+	end
 
 	for _, group in ipairs(groups) do
 		local first, last = group[1], group[#group]
-		if #group == 1 and first.alone then
+		local box = #group == 1 and first.alone and boxes[first.row]
+		if box then
+			-- Dots on the right stand at the margin, where helpimages draws the image.
+			local col = box.side == "right" and math.max(0, textwidth - box.width) or box.column
+			table.insert(placements, { link = first, row = box.first - 1, col = col, width = box.width, height = box.last - box.first + 1, dots = box.side })
+		elseif #group == 1 and first.alone then
 			local a = aspect(first.path)
 			local max_width = math.min(first.width and math.ceil(first.width / cell.width) or limits.width, limits.width, room)
 			local max_height = first.height and math.min(math.ceil(first.height / cell.height), limits.height) or limits.height
@@ -586,6 +600,10 @@ local function layout_images(groups, textwidth)
 				row = row + height + 1
 			end
 
+			for covered_row = first.row, last.row + last.blank do
+				covered_rows[covered_row] = true
+			end
+
 			local covered = row - 2 - first.row
 			local area = last.row - first.row + last.blank
 			if covered + 1 > area then
@@ -597,7 +615,7 @@ local function layout_images(groups, textwidth)
 		end
 	end
 
-	return placements, inserts
+	return placements, inserts, covered_rows
 end
 
 local function display_width(char)
@@ -905,7 +923,7 @@ local function render(note, tags, palette, out, config)
 
 	local dir = vim.fs.dirname(note.path)
 	local images = find_images(lines, dir, found.code_rows)
-	local placements, inserts = layout_images(group_images(images), view.textwidth)
+	local placements, inserts, covered_rows = layout_images(group_images(images), lines, view.textwidth)
 	for row in pairs(note.drop_rows or {}) do
 		table.insert(inserts, { after = row - 1, count = -1 })
 	end
@@ -938,6 +956,36 @@ local function render(note, tags, palette, out, config)
 	end
 	if found.tags[1] and found.tags[1].row == 0 then
 		rows[1].level = 1
+	end
+
+	-- An image covers its dots. Dots on the right are the last stretch of dots on their line,
+	-- wherever concealed text before them puts it, and other dots are the ones under the image. A
+	-- gallery covers every line of dots under it.
+	for row in pairs(covered_rows) do
+		if lines[row + 1]:match("^[%s%.]*$") then
+			rows[row + 1] = {}
+		end
+	end
+	for _, p in ipairs(placements) do
+		for row = p.row + 1, p.row + (p.dots and p.height or 0) do
+			local cells = rows[row] or {}
+			local from, to = p.col + 1, p.col + p.width
+			if p.dots == "right" then
+				to = #cells
+				while to > 0 and cells[to].char ~= "." do
+					to = to - 1
+				end
+				from = to
+				while from > 1 and cells[from - 1].char == "." do
+					from = from - 1
+				end
+			end
+			for at = math.max(from, 1), math.min(to, #cells) do
+				if cells[at].char == "." then
+					cells[at].char = " "
+				end
+			end
+		end
 	end
 
 	for _, v in ipairs(virtual) do
