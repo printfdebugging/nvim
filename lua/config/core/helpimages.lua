@@ -877,16 +877,19 @@ local function placement_on_cell(buf, row, col)
 end
 
 local function link_of(placement)
-	local range = placement.options and placement.options.range
+	local options = placement.options
+	local range = options and options.range
 	if range and range[3] == range[1] then
-		return { row = range[1], first = range[2], last = range[4] - 1, gallery = placement.gallery and not placement.box or false }
+		local top = options.at and options.at[1] or range[1]
+		return { row = range[1], first = range[2], last = range[4] - 1, gallery = placement.gallery and not placement.box or false, top = top }
 	end
 end
 
--- The link of an image of a buffer: { row, first, last, gallery }, with the row counted from one and
--- first and last the columns of its two bars, counted from zero. With a column, the link of the
--- image drawn on that cell of the row, the column counted from zero from the first column of the
--- window's text. Without one, the link on the row.
+-- The link of an image of a buffer: { row, first, last, gallery, top }, with the row counted from
+-- one and first and last the columns of its two bars, counted from zero. Top is the row, counted
+-- from one, where the image starts. With a column, the link of the image drawn on that cell of
+-- the row, the column counted from zero from the first column of the window's text. Without one,
+-- the link on the row.
 function M.link_at(buf, row, col)
 	if col then
 		local placement = placement_on_cell(buf, row, col)

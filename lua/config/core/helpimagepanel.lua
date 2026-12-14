@@ -612,7 +612,7 @@ local function set_keys(buf)
 	map("<MouseMove>", hover)
 end
 
--- Opens the panel of a link of a note at the top of the note's window, right of the text.
+-- Opens the panel of a link of a note beside its image, right of the text.
 local function open(note, note_win, link)
 	local row, gallery = link.row, link.gallery
 	close()
@@ -654,10 +654,13 @@ local function open(note, note_win, link)
 	vim.bo[buf].modifiable = false
 	vim.bo[buf].bufhidden = "wipe"
 
-	-- The panel stands at the top of the note's window, two cells right of the textwidth, where it
-	-- covers no text. In a window too narrow for that it stands at the window's right edge.
+	-- The panel stands two cells right of the textwidth, where it covers no text, with its top on
+	-- the first row of the image, or on the window's top row when the image starts above it. It
+	-- moves up to fit in the window, and in a window too narrow for it it stands at the right edge.
 	local info = vim.fn.getwininfo(note_win)[1]
-	local top = info.winrow - 1
+	local image_top = vim.fn.screenpos(note_win, math.max(link.top, info.topline), 1).row
+	local lowest = info.winrow - 1 + info.height - height - 2
+	local top = math.max(info.winrow - 1, math.min(image_top > 0 and image_top - 1 or info.winrow - 1, lowest))
 	local textwidth = vim.bo[note].textwidth > 0 and vim.bo[note].textwidth or 80
 	local right_edge = info.wincol - 1 + info.width - width - 2
 	local beside_text = info.wincol - 1 + info.textoff + textwidth + 2
