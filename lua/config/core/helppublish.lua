@@ -1256,7 +1256,14 @@ function M.publish(root, out, options)
 		for _, note in ipairs(public) do
 			table.insert(feed_notes, note.feed)
 		end
-		require("config.core.helpfeed").update(root, out, config, feed_notes)
+		require("config.core.helpfeed").update(root, out, config, feed_notes, function(lines)
+			-- The headings of lines that are no longer in a buffer, found the way a note's are.
+			local buf = vim.api.nvim_create_buf(false, true)
+			vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+			local headings = structure(buf).headings
+			vim.api.nvim_buf_delete(buf, { force = true })
+			return headings
+		end)
 	end
 
 	-- Search engines find every public page from the sitemap, with the day its note last changed.
