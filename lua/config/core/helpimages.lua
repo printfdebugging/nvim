@@ -852,9 +852,8 @@ function render(buf)
 end
 
 -- The link of the image drawn on a cell of a buffer, or of the image whose link is on that row:
--- { row, first, last, gallery, area }, with the row counted from one and first and last the columns
--- of its two bars, counted from zero. The area is where the image is drawn, { row, col, width,
--- height } in cells, when it is drawn at a place of its own. The cell's column is counted from zero.
+-- { row, first, last, gallery }, with the row counted from one and first and last the columns of
+-- its two bars, counted from zero. The cell's column is counted from zero.
 -- An image drawn on the cell wins over a link on its row, as the images of a gallery are drawn over
 -- the rows of its links.
 function M.link_at(buf, row, col)
@@ -863,9 +862,8 @@ function M.link_at(buf, row, col)
 		local options = placement.options
 		local range = options and options.range
 		if range and range[3] == range[1] then
+			local link = { row = range[1], first = range[2], last = range[4] - 1, gallery = placement.gallery and not placement.box or false }
 			local at = options.at
-			local area = at and { row = at[1], col = at[2], width = options.max_width, height = options.max_height }
-			local link = { row = range[1], first = range[2], last = range[4] - 1, gallery = placement.gallery and not placement.box or false, area = area }
 			if at and row >= at[1] and row < at[1] + options.max_height and col >= at[2] and col < at[2] + options.max_width then
 				return link
 			end
