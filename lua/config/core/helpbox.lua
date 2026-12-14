@@ -1134,11 +1134,25 @@ function M.image_at(buf, row, col)
 	end
 end
 
+-- The buffer, row and screen column of the cell under the mouse, with the row counted from one and
+-- the column from zero, or nil off the text of a window. The column counts cells on the screen, so
+-- it holds past the end of a line too, where an image of a gallery is drawn beside a short link.
+function M.mouse_cell()
+	local mouse = vim.fn.getmousepos()
+	if mouse.winid == 0 or mouse.line == 0 then
+		return nil
+	end
+	local info = vim.fn.getwininfo(mouse.winid)[1]
+	local leftcol = vim.api.nvim_win_call(mouse.winid, function()
+		return vim.fn.winsaveview().leftcol
+	end)
+	return vim.api.nvim_win_get_buf(mouse.winid), mouse.line, mouse.wincol - 1 - info.textoff + leftcol, mouse
+end
+
 -- A click on an image opens its file in a split on the right. Any other click is a plain click.
 function M.click()
-	local mouse = vim.fn.getmousepos()
-	local buf = vim.api.nvim_win_get_buf(mouse.winid)
-	local path = mouse.line > 0 and vim.bo[buf].filetype == "help" and M.image_at(buf, mouse.line, mouse.column - 1)
+	local buf, row, col = M.mouse_cell()
+	local path = buf and vim.bo[buf].filetype == "help" and M.image_at(buf, row, col)
 	if path and vim.uv.fs_stat(path) then
 		vim.cmd("rightbelow vsplit " .. vim.fn.fnameescape(path))
 		return true
