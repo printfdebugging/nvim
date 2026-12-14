@@ -30,12 +30,12 @@ vim.api.nvim_create_autocmd("TextChangedI", {
 	end,
 })
 
--- The cursor never stands on the dots that mark where an image is drawn.
+-- The cursor never stands on the hashes that mark where an image is drawn.
 vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "InsertEnter" }, {
 	buffer = buf,
 	group = "HelpBox" .. buf,
 	callback = function()
-		helpbox.keep_cursor_off_dots()
+		helpbox.keep_cursor_off_hashes()
 	end,
 })
 
@@ -52,8 +52,8 @@ box_key("i", "<CR>", helpbox.enter)
 box_key("n", "o", helpbox.open_below)
 box_key("n", "O", helpbox.open_above)
 
--- After every change the boxes are checked: a box that lost lines or had lines put among its dots
--- is laid out again at its size, and the dots of an image whose link is gone go too.
+-- After every change the boxes are checked: a box that lost lines or had lines put among its hashes
+-- is laid out again at its size, and the hashes of an image whose link is gone go too.
 vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave" }, {
 	buffer = buf,
 	group = "HelpBox" .. buf,
@@ -61,6 +61,7 @@ vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave" }, {
 		helpbox.check(args.buf)
 	end,
 })
+helpbox.convert_dots(buf)
 helpbox.check(buf)
 
 -- nvim-autopairs maps Backspace in each buffer after this file runs, so the box's Backspace is

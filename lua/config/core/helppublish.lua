@@ -200,6 +200,8 @@ local function open(path)
 	vim.api.nvim_win_call(win, function()
 		-- The help ftplugin of the config moves its window with wincmd, which a float refuses.
 		pcall(vim.cmd, "setlocal filetype=help")
+		-- A note written before images were marked with hashes is read with hashes in place of dots.
+		require("config.core.helpbox").convert_dots(buf)
 		pcall(vim.api.nvim_exec_autocmds, "BufWinEnter", { buffer = buf, modeline = false })
 		view.conceal = vim.wo.conceallevel
 		view.textwidth = vim.bo.textwidth > 0 and vim.bo.textwidth or 78
@@ -473,7 +475,7 @@ end
 
 -- The image links of a buffer, as helpimages finds them: a link whose first word names a file in
 -- the assets directory, and whether it stands alone on its line with blank lines under it. Lines of
--- dots count as blank, as they are the lines a gallery covers.
+-- hashes count as blank, as they are the lines a gallery covers.
 local function find_images(lines, dir, code_rows)
 	local found = {}
 	for index, line in ipairs(lines) do
@@ -492,7 +494,7 @@ local function find_images(lines, dir, code_rows)
 			if path and vim.uv.fs_stat(path) then
 				local alone = (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$") ~= nil
 				local blank = 0
-				while alone and lines[index + blank + 1] and lines[index + blank + 1]:match("^[%s%.]*$") do
+				while alone and lines[index + blank + 1] and lines[index + blank + 1]:match("^[%s#]*$") do
 					blank = blank + 1
 				end
 				table.insert(found, {
@@ -529,11 +531,11 @@ local function group_images(links)
 	return groups
 end
 
--- Lays out the images in cells, as helpimages does. An image with a block of dots under its link
--- stands on its dots. A gallery starts on its first link and covers the lines under its last link,
--- dots or blank, and any other image covers the blank lines under its link. Returns where each
+-- Lays out the images in cells, as helpimages does. An image with a block of hashes under its link
+-- stands on its hashes. A gallery starts on its first link and covers the lines under its last link,
+-- hashes or blank, and any other image covers the blank lines under its link. Returns where each
 -- image stands, the blank lines to add or, with a negative count, to drop, so an image that is not
--- in a block keeps one spare line under it, and the rows whose dots a gallery covers.
+-- in a block keeps one spare line under it, and the rows whose hashes a gallery covers.
 local function layout_images(groups, lines, textwidth)
 	local placements = {}
 	local inserts = {}
@@ -549,9 +551,9 @@ local function layout_images(groups, lines, textwidth)
 		local first, last = group[1], group[#group]
 		local box = #group == 1 and first.alone and boxes[first.row]
 		if box then
-			-- Dots on the right stand at the margin, where helpimages draws the image.
+			-- Hashes on the right stand at the margin, where helpimages draws the image.
 			local col = box.side == "right" and math.max(0, textwidth - box.width) or box.column
-			table.insert(placements, { link = first, row = box.first - 1, col = col, width = box.width, height = box.last - box.first + 1, dots = box.side })
+			table.insert(placements, { link = first, row = box.first - 1, col = col, width = box.width, height = box.last - box.first + 1, hashes = box.side })
 		elseif #group == 1 and first.alone then
 			local a = aspect(first.path)
 			local max_width = math.min(first.width and math.ceil(first.width / cell.width) or limits.width, limits.width, room)
@@ -958,30 +960,30 @@ local function render(note, tags, palette, out, config)
 		rows[1].level = 1
 	end
 
-	-- An image covers its dots. Dots on the right are the last stretch of dots on their line,
-	-- wherever concealed text before them puts it, and other dots are the ones under the image. A
-	-- gallery covers every line of dots under it.
+	-- An image covers its hashes. Hashes on the right are the last stretch of hashes on their line,
+	-- wherever concealed text before them puts it, and other hashes are the ones under the image. A
+	-- gallery covers every line of hashes under it.
 	for row in pairs(covered_rows) do
-		if lines[row + 1]:match("^[%s%.]*$") then
+		if lines[row + 1]:match("^[%s#]*$") then
 			rows[row + 1] = {}
 		end
 	end
 	for _, p in ipairs(placements) do
-		for row = p.row + 1, p.row + (p.dots and p.height or 0) do
+		for row = p.row + 1, p.row + (p.hashes and p.height or 0) do
 			local cells = rows[row] or {}
 			local from, to = p.col + 1, p.col + p.width
-			if p.dots == "right" then
+			if p.hashes == "right" then
 				to = #cells
-				while to > 0 and cells[to].char ~= "." do
+				while to > 0 and cells[to].char ~= "#" do
 					to = to - 1
 				end
 				from = to
-				while from > 1 and cells[from - 1].char == "." do
+				while from > 1 and cells[from - 1].char == "#" do
 					from = from - 1
 				end
 			end
 			for at = math.max(from, 1), math.min(to, #cells) do
-				if cells[at].char == "." then
+				if cells[at].char == "#" then
 					cells[at].char = " "
 				end
 			end

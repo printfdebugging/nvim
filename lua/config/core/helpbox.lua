@@ -1,11 +1,11 @@
--- An image box in a help file: an image link alone on its line, and under it a block of dots that
--- marks where the image stands. Dots at the start of the lines put the image on the left and the
--- text on its right, dots that end at the margin the other way round, and dots with only spaces
+-- An image box in a help file: an image link alone on its line, and under it a block of hashes that
+-- marks where the image stands. Hashes at the start of the lines put the image on the left and the
+-- text on its right, hashes that end at the margin the other way round, and hashes with only spaces
 -- around them stand the image in the middle, with no text beside it:
 --
 --    |court.png cellw=26|
---    ..........................   A court is 13.4 by 6.1 metres, which is
---    ..........................   close to the shape of a terminal window.
+--    ##########################   A court is 13.4 by 6.1 metres, which is
+--    ##########################   close to the shape of a terminal window.
 --
 -- helpimages sizes the block to the image and draws the image over it. This module keeps the text
 -- beside the block wrapped while it is typed, and on a reflow.
@@ -17,7 +17,7 @@ local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, 
 -- Records a box's size and side, below with the other box records.
 local remember
 
--- The spaces between the dots and the text beside them.
+-- The spaces between the hashes and the text beside them.
 M.GAP = "   "
 
 local function width_of(text)
@@ -31,15 +31,15 @@ local function textwidth_of(textwidth)
 	return vim.bo.textwidth > 0 and vim.bo.textwidth or 78
 end
 
--- The side, the number of dots and the column they start at of a line of a box, or nil for any
--- other line. Dots after spaces alone are on the right when they end at the margin, and in the
+-- The side, the number of hashes and the column they start at of a line of a box, or nil for any
+-- other line. Hashes after spaces alone are on the right when they end at the margin, and in the
 -- middle otherwise.
-local function dots_of(line, textwidth)
-	local left = line:match("^(%.%.+)")
-	if left and not line:sub(#left + 1, #left + 1):match("%.") then
+local function hashes_of(line, textwidth)
+	local left = line:match("^(##+)")
+	if left and not line:sub(#left + 1, #left + 1):match("#") then
 		return "left", #left, 0
 	end
-	local before, right = line:match("^(.-)(%.%.+)%s*$")
+	local before, right = line:match("^(.-)(##+)%s*$")
 	if not right then
 		return nil
 	end
@@ -49,29 +49,34 @@ local function dots_of(line, textwidth)
 	return "centre", #right, #before
 end
 
--- The text of a line of a box, without its dots and the gap beside them.
+-- Whether a line holds hashes and spaces alone.
+local function hashes_only(line)
+	return line ~= nil and line:find("##") ~= nil and line:match("^[%s#]+$") ~= nil
+end
+
+-- The text of a line of a box, without its hashes and the gap beside them.
 function M.text_of(box, line)
 	if box.side == "centre" then
 		return ""
 	elseif box.side == "left" then
 		return vim.trim(line:sub(box.width + 1))
 	end
-	local last = line:find("%.%.+%s*$")
+	local last = line:find("##+%s*$")
 	return vim.trim(line:sub(1, (last or #line + 1) - 1))
 end
 
--- The line of a box that holds the given text, with the dots of the right side ending at the margin.
--- A line of the left side always holds the gap, so the cursor has a place after the dots on a line
+-- The line of a box that holds the given text, with the hashes of the right side ending at the margin.
+-- A line of the left side always holds the gap, so the cursor has a place after the hashes on a line
 -- without text.
 function M.line_of(box, text, textwidth)
-	local dots = string.rep(".", box.width)
+	local hashes = string.rep("#", box.width)
 	if box.side == "centre" then
-		return string.rep(" ", math.max(0, math.floor((textwidth - box.width) / 2))) .. dots
+		return string.rep(" ", math.max(0, math.floor((textwidth - box.width) / 2))) .. hashes
 	elseif box.side == "left" then
-		return dots .. M.GAP .. text
+		return hashes .. M.GAP .. text
 	end
 	local column = math.max(0, textwidth - box.width)
-	return text .. string.rep(" ", math.max(#M.GAP, column - width_of(text))) .. dots
+	return text .. string.rep(" ", math.max(#M.GAP, column - width_of(text))) .. hashes
 end
 
 -- The columns of text beside a box.
@@ -80,7 +85,7 @@ function M.room(box, textwidth)
 end
 
 -- The boxes of a buffer's lines. Rows are 1-based: link is the row of the image link, and first and
--- last are the rows of the dots. Each box carries the link's name and its size fields.
+-- last are the rows of the hashes. Each box carries the link's name and its size fields.
 function M.find(lines, textwidth)
 	textwidth = textwidth_of(textwidth)
 	local boxes = {}
@@ -89,18 +94,18 @@ function M.find(lines, textwidth)
 		local alone = first and (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$")
 		local name = alone and inner:match("^(%S+)")
 		local extension = name and name:match("%.(%w+)$")
-		-- The links of a gallery stand on lines next to each other, and the dots under the last one
+		-- The links of a gallery stand on lines next to each other, and the hashes under the last one
 		-- belong to the gallery.
 		local above = lines[row - 1]
 		local in_gallery = above and above:match("^%s*|[^|%s]+%.%a+[^|]*|%s*$") ~= nil
 		local side, width, column
 		if lines[row + 1] and not in_gallery then
-			side, width, column = dots_of(lines[row + 1], textwidth)
+			side, width, column = hashes_of(lines[row + 1], textwidth)
 		end
 		if extension and formats[extension:lower()] and side then
 			local stop = row + 1
 			while lines[stop + 1] do
-				local next_side, next_width, next_column = dots_of(lines[stop + 1], textwidth)
+				local next_side, next_width, next_column = hashes_of(lines[stop + 1], textwidth)
 				local same_place = side ~= "centre" or next_column == column
 				if next_side ~= side or next_width ~= width or not same_place then
 					break
@@ -128,7 +133,7 @@ function M.find(lines, textwidth)
 	return boxes
 end
 
--- The box whose dots are on the given row, if any.
+-- The box whose hashes are on the given row, if any.
 function M.at(lines, row)
 	for _, box in ipairs(M.find(lines)) do
 		if box.side == "centre" and row >= box.first and row <= box.last then
@@ -186,7 +191,7 @@ end
 local function prose_under(lines, last)
 	local rows = {}
 	local row = last + 1
-	while lines[row] and lines[row]:match("^%S") and not lines[row]:match("^vim:") and not lines[row]:match("^%-%-%-") and not lines[row]:find("~%s*$") and not dots_of(lines[row]) do
+	while lines[row] and lines[row]:match("^%S") and not lines[row]:match("^vim:") and not lines[row]:match("^%-%-%-") and not lines[row]:find("~%s*$") and not hashes_of(lines[row]) do
 		table.insert(rows, row)
 		row = row + 1
 	end
@@ -362,7 +367,7 @@ local function letters_before(box, lines, carried_rows, cursor)
 	for row = box.first, box.last do
 		if row == cursor[1] then
 			local line = lines[row]
-			local before = box.side == "left" and line:sub(box.width + 1, cursor[2]) or line:sub(1, cursor[2]):gsub("%.%.+%s*$", "")
+			local before = box.side == "left" and line:sub(box.width + 1, cursor[2]) or line:sub(1, cursor[2]):gsub("##+%s*$", "")
 			return count + letters(before), before:match("%s$") ~= nil
 		end
 		count = count + letters(M.text_of(box, lines[row]))
@@ -407,7 +412,7 @@ function M.relayout(buf, row, options)
 	local row_end = false
 	if options.split and cursor then
 		local line = lines[cursor[1]]
-		local text_end = box.side == "left" and #line or ((line:find("%s*%.%.+%s*$") or #line + 1) - 1)
+		local text_end = box.side == "left" and #line or ((line:find("%s*##+%s*$") or #line + 1) - 1)
 		row_end = cursor[2] >= text_end
 	end
 	local new_lines, new_cursor, start = layout(laid_box, texts, carried, textwidth, height, count, options.split and count, row_end)
@@ -416,13 +421,13 @@ function M.relayout(buf, row, options)
 	local old = vim.list_slice(lines, box.first, old_last)
 
 	-- After a split the cursor starts the new paragraph. A row of the box without text gets the
-	-- gap after its dots, so there is room to type.
+	-- gap after its hashes, so there is room to type.
 	if options.split and start then
 		local index = start[1] == "box" and start[2] or (height + start[2])
 		local row = box.first + index - 1
 		if start[1] == "box" and laid_box.side == "left" then
 			if M.text_of(laid_box, new_lines[index]) == "" then
-				new_lines[index] = string.rep(".", laid_box.width) .. M.GAP
+				new_lines[index] = string.rep("#", laid_box.width) .. M.GAP
 			end
 			new_cursor = { row, laid_box.width + #M.GAP }
 		else
@@ -476,7 +481,7 @@ function M.resize(buf, box, width, height, side)
 	remember(buf, box.link, width, height, laid_box.side)
 end
 
--- Turns the blank lines under the image link on row link into a block of dots of the given size and
+-- Turns the blank lines under the image link on row link into a block of hashes of the given size and
 -- side, followed by one blank line, as the image keeps one spare line under it.
 function M.convert(buf, link, blank, width, height, side)
 	local textwidth = textwidth_of(vim.bo[buf].textwidth)
@@ -500,11 +505,11 @@ function M.reflow(buf)
 	end
 end
 
--- The rows a reflow of prose must leave alone: the link and the dots of every box.
+-- The rows a reflow of prose must leave alone: the link and the hashes of every box.
 function M.rows(lines)
 	local rows = {}
 	for row, line in ipairs(lines) do
-		if line:find("%.%.") and line:match("^[%s%.]+$") then
+		if hashes_only(line) then
 			rows[row] = true
 		end
 	end
@@ -522,22 +527,22 @@ function M.after_undo(buf)
 	return tree.seq_cur ~= tree.seq_last
 end
 
--- Each box has a mark from the start of its link line to the start of the line under its dots, so
+-- Each box has a mark from the start of its link line to the start of the line under its hashes, so
 -- the mark covers every line that was put between them, and the size and side the box keeps:
 -- { width, height, side }, by buffer and mark.
 local box_namespace = vim.api.nvim_create_namespace("help_boxes")
 local records = {}
 
--- The text of a line of a box without the dots and the gap beside them, on whichever side they are.
-local function without_dots(line)
-	if line:match("^%.%.") then
-		return vim.trim((line:gsub("^%.+", "")))
+-- The text of a line of a box without the hashes and the gap beside them, on whichever side they are.
+local function without_hashes(line)
+	if line:match("^##") then
+		return vim.trim((line:gsub("^#+", "")))
 	end
-	local before = line:match("^(.-%S)%s%s%s+%.%.+%s*$")
+	local before = line:match("^(.-%S)%s%s%s+##+%s*$")
 	if before then
 		return vim.trim(before)
 	end
-	if line:find("%.%.") and line:match("^[%s%.]+$") then
+	if hashes_only(line) then
 		return ""
 	end
 	return vim.trim(line)
@@ -567,11 +572,11 @@ end
 
 -- Lays the lines from the row under a link to the row last out as the box its record describes.
 -- The text on them stays, beside the box or under it, and so does the paragraph carrying on under
--- the box. The dots are written new.
+-- the box. The hashes are written new.
 local function repair(buf, lines, link, last, record, textwidth)
 	local texts, under = {}, {}
 	for row = link + 1, last do
-		local text = without_dots(lines[row])
+		local text = without_hashes(lines[row])
 		if record.side == "centre" then
 			if text ~= "" then
 				table.insert(under, text)
@@ -609,19 +614,18 @@ local function repair(buf, lines, link, last, record, textwidth)
 	remember(buf, link, record.width, record.height, record.side)
 end
 
--- Takes the dots off the lines from first to last, once their image link is gone. A line of dots
+-- Takes the hashes off the lines from first to last, once their image link is gone. A line of hashes
 -- alone goes, and a line with text keeps the text.
-local function remove_dots(buf, lines, first, last)
+local function remove_hashes(buf, lines, first, last)
 	local kept = {}
 	for row = first, last do
 		local line = lines[row]
-		local dots_only = line:find("%.%.") and line:match("^[%s%.]+$")
-		if not dots_only then
-			local text = without_dots(line)
+		if not hashes_only(line) then
+			local text = without_hashes(line)
 			table.insert(kept, text ~= vim.trim(line) and text or line)
 		end
 	end
-	-- A block of dots alone between two blank lines leaves one blank line, as there was one
+	-- A block of hashes alone between two blank lines leaves one blank line, as there was one
 	-- between the text above and the image.
 	local blank = function(row)
 		return lines[row] ~= nil and lines[row]:match("^%s*$") ~= nil
@@ -633,8 +637,57 @@ local function remove_dots(buf, lines, first, last)
 	vim.api.nvim_buf_set_lines(buf, first - 1, last, false, kept)
 end
 
+-- Notes written before the hashes marked an image's cells with dots. A run of two or more dots
+-- where the hashes stand, on the lines under an image link or the links of a gallery, becomes a
+-- run of hashes.
+function M.convert_dots(buf)
+	if not vim.bo[buf].modifiable then
+		return
+	end
+
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local function hashes(run)
+		return string.rep("#", #run)
+	end
+	local function dots_only(line)
+		return line ~= nil and line:find("%.%.") ~= nil and line:match("^[%s%.]+$") ~= nil
+	end
+
+	local row = 1
+	while row <= #lines do
+		if not is_image_link(lines[row]) then
+			row = row + 1
+		else
+			local at = row + 1
+			while is_image_link(lines[at]) do
+				at = at + 1
+			end
+			while lines[at] do
+				local line = lines[at]
+				local new
+				if dots_only(line) then
+					new = line:gsub("%.", "#")
+				elseif line:match("^%.%.+%s") or line:match("^%.%.+$") then
+					new = line:gsub("^%.+", hashes)
+				elseif line:match("%S%s%s%s+%.%.+%s*$") then
+					new = line:gsub("(%.%.+)(%s*)$", function(run, space)
+						return hashes(run) .. space
+					end)
+				elseif not (line == "" and dots_only(lines[at + 1])) then
+					break
+				end
+				if new and new ~= line then
+					vim.api.nvim_buf_set_lines(buf, at - 1, at, false, { new })
+				end
+				at = at + 1
+			end
+			row = at
+		end
+	end
+end
+
 -- Whether a box has the size and side of its record, reaches the end of its mark, and has each of
--- its rows written as a row of that box: its dots in their place and its text beside them.
+-- its rows written as a row of that box: its hashes in their place and its text beside them.
 local function whole(box, record, lines, last, textwidth)
 	if box.width ~= record.width or box.last - box.first + 1 ~= record.height or box.side ~= record.side or box.last < last then
 		return false
@@ -648,8 +701,8 @@ local function whole(box, record, lines, last, textwidth)
 end
 
 -- Keeps every box of a buffer as it was laid out. A box that lost lines, or had lines put among its
--- dots, is laid out again at its size, with the text it holds. A box whose link is gone loses its
--- dots. A box seen for the first time is recorded as it stands.
+-- hashes, is laid out again at its size, with the text it holds. A box whose link is gone loses its
+-- hashes. A box seen for the first time is recorded as it stands.
 function M.check(buf)
 	buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
 	if not vim.api.nvim_buf_is_valid(buf) or not vim.bo[buf].modifiable or M.after_undo(buf) then
@@ -686,7 +739,7 @@ function M.check(buf)
 			changed = true
 		else
 			if last >= link then
-				remove_dots(buf, lines, link, last)
+				remove_hashes(buf, lines, link, last)
 				changed = true
 			end
 			vim.api.nvim_buf_del_extmark(buf, box_namespace, id)
@@ -704,25 +757,21 @@ function M.check(buf)
 	end
 end
 
--- The row each window's cursor was on when it last moved, so a row of dots is passed over in the
+-- The row each window's cursor was on when it last moved, so a row of hashes is passed over in the
 -- direction the cursor came from.
 local cursor_rows = {}
 
-local function dots_only(line)
-	return line ~= nil and line:find("%.%.") ~= nil and line:match("^[%s%.]+$") ~= nil
-end
-
--- Keeps the cursor off the dots of image boxes and galleries. On a row of a box with text beside
--- it, the cursor stays on the side of the text. A row of only dots, as a box in the middle or the
--- dots under a gallery, is passed over to the next row of text in the direction of travel.
-function M.keep_cursor_off_dots()
+-- Keeps the cursor off the hashes of image boxes and galleries. On a row of a box with text beside
+-- it, the cursor stays on the side of the text. A row of only hashes, as a box in the middle or the
+-- hashes under a gallery, is passed over to the next row of text in the direction of travel.
+function M.keep_cursor_off_hashes()
 	local win = vim.api.nvim_get_current_win()
 	local buf = vim.api.nvim_win_get_buf(win)
 	local cursor = vim.api.nvim_win_get_cursor(win)
 	local previous = cursor_rows[win]
 	cursor_rows[win] = cursor[1]
 	local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1] or ""
-	if not line:find("%.%.") then
+	if not line:find("##") then
 		return
 	end
 
@@ -743,8 +792,8 @@ function M.keep_cursor_off_dots()
 				local last = insert and #line or math.max(#line - 1, 0)
 				col = math.max(col, math.min(start, last))
 			else
-				local dots = (line:find("%.%.+%s*$") or #line + 1) - 1
-				col = math.min(col, math.max(dots - 1, 0))
+				local hashes = (line:find("##+%s*$") or #line + 1) - 1
+				col = math.min(col, math.max(hashes - 1, 0))
 			end
 			if col ~= cursor[2] then
 				vim.api.nvim_win_set_cursor(win, { cursor[1], col })
@@ -753,14 +802,14 @@ function M.keep_cursor_off_dots()
 		end
 	end
 
-	if not dots_only(line) then
+	if not hashes_only(line) then
 		return
 	end
 
 	local step = previous and previous > cursor[1] and -1 or 1
 	for _, direction in ipairs({ step, -step }) do
 		local row = cursor[1]
-		while dots_only(lines[row]) do
+		while hashes_only(lines[row]) do
 			row = row + direction
 		end
 		if lines[row] then
@@ -784,11 +833,11 @@ function M.formatexpr()
 end
 
 -- After a change in Insert mode on a row of a box, the text is wrapped again when it no longer
--- fits beside the box, or when the dots of the right side moved.
+-- fits beside the box, or when the hashes of the right side moved.
 function M.on_text_changed(buf)
 	local cursor = vim.api.nvim_win_get_cursor(0)
 	local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1] or ""
-	if not line:find("%.%.") then
+	if not line:find("##") then
 		return
 	end
 
@@ -800,7 +849,7 @@ function M.on_text_changed(buf)
 
 	local textwidth = vim.bo[buf].textwidth > 0 and vim.bo[buf].textwidth or 78
 	local too_long = width_of(M.text_of(box, line)) > M.room(box, textwidth)
-	local moved = box.side == "right" and line:find("%.%.+%s*$") - 1 ~= textwidth - box.width
+	local moved = box.side == "right" and line:find("##+%s*$") - 1 ~= textwidth - box.width
 	if too_long or moved then
 		M.relayout(buf, cursor[1], { cursor = cursor })
 	end
@@ -823,7 +872,7 @@ end
 -- the text typed into it are one change to undo.
 local function enter_after_text(box, row, lines)
 	local line = lines[row]
-	local text_end = (box.side == "left" or row > box.last) and #line or ((line:find("%s*%.%.+%s*$") or 1) - 1)
+	local text_end = (box.side == "left" or row > box.last) and #line or ((line:find("%s*##+%s*$") or 1) - 1)
 	if text_end < #line then
 		vim.api.nvim_win_set_cursor(0, { row, text_end })
 		vim.api.nvim_feedkeys(vim.keycode("i<CR>"), "mi", false)
@@ -852,7 +901,7 @@ function M.open_below()
 		return false
 	end
 	if box.side == "centre" then
-		-- The new line starts at the left edge, not at the indent of the dots above it.
+		-- The new line starts at the left edge, not at the indent of the hashes above it.
 		vim.api.nvim_win_set_cursor(0, { box.last, 0 })
 		vim.api.nvim_feedkeys(vim.keycode("o<Cmd>lua vim.api.nvim_set_current_line('')<CR>"), "ni", false)
 		return true
@@ -916,7 +965,7 @@ function M.open_above()
 end
 
 -- Backspace at the start of the text beside a box joins it to the row above instead of eating
--- into the dots. Elsewhere it is plain Backspace.
+-- into the hashes. Elsewhere it is plain Backspace.
 function M.backspace()
 	local buf = vim.api.nvim_get_current_buf()
 	local cursor = vim.api.nvim_win_get_cursor(0)
@@ -954,7 +1003,7 @@ function M.image_at(buf, row, col)
 	local box_links = {}
 	for _, box in ipairs(M.find(lines)) do
 		box_links[box.link] = true
-		local start = box.side == "left" and 0 or (lines[box.first]:find("%.%.+%s*$") or 1) - 1
+		local start = box.side == "left" and 0 or (lines[box.first]:find("##+%s*$") or 1) - 1
 		local inside_rows = row >= box.link and row <= box.last
 		local inside_cols = row == box.link or (col >= start and col < start + box.width)
 		if inside_rows and inside_cols then
@@ -973,7 +1022,7 @@ function M.image_at(buf, row, col)
 		if extension and formats[extension:lower()] then
 			return vim.fs.joinpath(dir, name)
 		end
-		if not line:match("^[%s%.]*$") then
+		if not line:match("^[%s#]*$") then
 			return nil
 		end
 	end

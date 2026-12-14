@@ -96,7 +96,7 @@ local function find_links(buf)
 			if path and stats[path] then
 				local alone = (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$") ~= nil
 				local blank = 0
-				while alone and lines[row + blank + 1] and lines[row + blank + 1]:match("^[%s%.]*$") do
+				while alone and lines[row + blank + 1] and lines[row + blank + 1]:match("^[%s#]*$") do
 					blank = blank + 1
 				end
 				table.insert(found, {
@@ -198,7 +198,7 @@ local function start_scaling()
 		local job = table.remove(scale_queue, 1)
 		scale_jobs = scale_jobs + 1
 		local partial = job.target .. ".part"
-		-- The copy is marked 96 dots per inch, so it is drawn at its pixel size times the
+		-- The copy is marked 96 hashes per inch, so it is drawn at its pixel size times the
 		-- terminal scale, which is never smaller than the cells it was scaled for.
 		vim.system({ "magick", job.file .. "[0]", "-limit", "thread", "1", "-resize", job.size .. ">", "-units", "PixelsPerInch", "-density", "96", "png:" .. partial }, {}, function(result)
 			if result.code == 0 then
@@ -246,9 +246,9 @@ local function scaled(path, options)
 	return nil
 end
 
--- The lines of dots under a gallery: on each row from after to last, a dot in every cell an image
+-- The lines of hashes under a gallery: on each row from after to last, a hash in every cell an image
 -- of the gallery covers, and spaces in the gaps.
-local function gallery_dots(options, after, last, textwidth)
+local function gallery_hashes(options, after, last, textwidth)
 	local lines = {}
 	for row = after + 1, last do
 		local cells = {}
@@ -264,26 +264,26 @@ local function gallery_dots(options, after, last, textwidth)
 
 		local line = {}
 		for column = 0, width - 1 do
-			table.insert(line, cells[column] and "." or " ")
+			table.insert(line, cells[column] and "#" or " ")
 		end
 		table.insert(lines, table.concat(line))
 	end
 	return lines
 end
 
--- The lines under a gallery's last link that hold its dots: lines of dots, the empty lines between
--- its rows, and one blank line after. Before the first dots, all the blank lines under it.
+-- The lines under a gallery's last link that hold its hashes: lines of hashes, the empty lines between
+-- its rows, and one blank line after. Before the first hashes, all the blank lines under it.
 local function gallery_area(lines, blank)
-	if not (lines[1] and lines[1]:find("%.%.")) then
+	if not (lines[1] and lines[1]:find("##")) then
 		return blank
 	end
 
 	local count = 0
 	while lines[count + 1] do
 		local line = lines[count + 1]
-		local dots = line:find("%.%.") ~= nil
-		local gap = line == "" and lines[count + 2] and lines[count + 2]:find("%.%.") ~= nil
-		if not dots and not gap then
+		local hashes = line:find("##") ~= nil
+		local gap = line == "" and lines[count + 2] and lines[count + 2]:find("##") ~= nil
+		if not hashes and not gap then
 			break
 		end
 		count = count + 1
@@ -474,7 +474,7 @@ local function close(buf, placement)
 	placement:close()
 end
 
--- Draws each image box: the image fits the block of dots under its link, and the dots and the link
+-- Draws each image box: the image fits the block of hashes under its link, and the hashes and the link
 -- are hidden. A block whose size does not match the image is resized, as a single image gets the
 -- blank lines it needs. Returns whether an image size is still being read.
 local function draw_boxes(buf, old, new, textwidth)
@@ -514,8 +514,8 @@ local function draw_boxes(buf, old, new, textwidth)
 			column = math.max(0, textwidth - box.width)
 		end
 		vim.api.nvim_buf_set_extmark(buf, namespace, box.link - 1, box.link_first, { end_col = box.link_last, conceal = "" })
-		-- The spaces over the dots sit under every other mark, so the placeholder cells snacks writes
-		-- for the image are drawn over them, and only the dots the image leaves uncovered are hidden.
+		-- The spaces over the hashes sit under every other mark, so the placeholder cells snacks writes
+		-- for the image are drawn over them, and only the hashes the image leaves uncovered are hidden.
 		for row = box.first, box.last do
 			vim.api.nvim_buf_set_extmark(buf, namespace, row - 1, column, {
 				virt_text = { { string.rep(" ", box.width) } },
@@ -550,7 +550,7 @@ local function draw_boxes(buf, old, new, textwidth)
 				placement = Snacks.image.placement.new(buf, source, Snacks.config.merge({}, Snacks.image.config.doc, options))
 				placement.source = source
 			elseif not vim.deep_equal(placement.options, options) then
-				-- The image the terminal holds is placed again where its dots are now.
+				-- The image the terminal holds is placed again where its hashes are now.
 				placement.opts = Snacks.config.merge({}, Snacks.image.config.doc, options)
 				placement._state = nil
 				placement:update()
@@ -610,10 +610,10 @@ function render(buf)
 
 	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
 
-	-- An image alone on its line takes a centred block of dots in place of the blank lines under it,
+	-- An image alone on its line takes a centred block of hashes in place of the blank lines under it,
 	-- and is drawn as a box from then on. One image turns at a time, and the pass starts again.
 	local convert = nil
-	local dots_for = nil
+	local hashes_for = nil
 
 	for _, whole in ipairs(group_links(find_links(buf))) do
 		local group = whole
@@ -661,13 +661,13 @@ function render(buf)
 			options, covered = gallery_options(group, aspects, textwidth, first.row, last.row + last.blank)
 			if not options then
 				waiting = true
-			elseif not dots_for then
-				local wanted = gallery_dots(options, last.row, first.row + covered, textwidth)
+			elseif not hashes_for then
+				local wanted = gallery_hashes(options, last.row, first.row + covered, textwidth)
 				table.insert(wanted, "")
 				local under = vim.api.nvim_buf_get_lines(buf, last.row, last.row + last.blank, false)
 				local count = gallery_area(under, last.blank)
 				if not vim.deep_equal(vim.list_slice(under, 1, count), wanted) then
-					dots_for = { after = last.row, count = count, lines = wanted }
+					hashes_for = { after = last.row, count = count, lines = wanted }
 				end
 			end
 		else
@@ -755,10 +755,10 @@ function render(buf)
 
 	waiting = draw_boxes(buf, old, new, textwidth) or waiting
 
-	if dots_for then
+	if hashes_for then
 		vim.schedule(function()
 			if vim.api.nvim_buf_is_valid(buf) then
-				vim.api.nvim_buf_set_lines(buf, dots_for.after, dots_for.after + dots_for.count, false, dots_for.lines)
+				vim.api.nvim_buf_set_lines(buf, hashes_for.after, hashes_for.after + hashes_for.count, false, hashes_for.lines)
 			end
 		end)
 	elseif convert then
