@@ -709,7 +709,11 @@ function M.open_at_cursor()
 	local win = vim.api.nvim_get_current_win()
 	local note = vim.api.nvim_get_current_buf()
 	local cursor = vim.api.nvim_win_get_cursor(win)
-	local link = require("config.core.helpimages").link_at(note, cursor[1])
+	-- The link on the row, and else the image drawn on the cell under the cursor, as on a row of a
+	-- gallery or of a box in the middle.
+	local images = require("config.core.helpimages")
+	local screen_col = vim.fn.virtcol(".") - 1 - vim.fn.winsaveview().leftcol
+	local link = images.link_at(note, cursor[1]) or images.link_at(note, cursor[1], screen_col)
 	if not link then
 		return false
 	end

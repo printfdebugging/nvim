@@ -30,7 +30,9 @@ vim.api.nvim_create_autocmd("TextChangedI", {
 	end,
 })
 
--- The cursor never stands on the hashes that mark where an image is drawn.
+-- The cursor stands on the text beside a box. It moves over the rows that hold only an image in
+-- normal mode, where the keys that edit are refused on them, and passes over them in insert mode.
+helpbox.refuse_edits_on_images()
 vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "InsertEnter" }, {
 	buffer = buf,
 	group = "HelpBox" .. buf,

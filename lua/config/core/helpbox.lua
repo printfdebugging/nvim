@@ -881,35 +881,34 @@ function M.check(buf)
 	end
 end
 
--- The row each window's cursor was on and the window's top row when the cursor last moved, so a
--- row of hashes is passed over in the direction the cursor came from.
+-- The row each window's cursor was on when it last moved, so in insert mode a row of hashes is
+-- passed over in the direction the cursor came from.
 local cursor_rows = {}
-local top_rows = {}
 
--- The first and last rows of a window where the cursor stands without scrolling it: the rows on
--- the screen less 'scrolloff' rows at each edge, which apply only where the buffer goes on.
-local function steady_rows(win)
-	local top, bottom = vim.fn.line("w0", win), vim.fn.line("w$", win)
-	local scrolloff = vim.wo[win].scrolloff
-	if scrolloff < 0 then
-		scrolloff = vim.go.scrolloff
+-- Whether a row holds only an image: a row of only hashes that is not a row of a box with text
+-- beside it, as a row of a box in the middle or of the hashes under a gallery.
+local function image_only_row(lines, boxes, row)
+	if not hashes_only(lines[row]) then
+		return false
 	end
-	scrolloff = math.min(scrolloff, math.floor((bottom - top) / 2))
-	local first = top == 1 and 1 or top + scrolloff
-	local last = bottom == vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win)) and bottom or bottom - scrolloff
-	return first, last, top
+	for _, box in ipairs(boxes) do
+		if row >= box.first and row <= box.last and box.side ~= "centre" then
+			return false
+		end
+	end
+	return true
 end
 
--- Keeps the cursor off the hashes of image boxes and galleries. On a row of a box with text beside
--- it, the cursor stays on the side of the text. A row of only hashes, as a box in the middle or the
--- hashes under a gallery, is passed over to the next row of text in the direction of travel.
+-- Keeps the cursor on the text of image boxes and galleries. On a row of a box with text beside
+-- it, the cursor stays on the side of the text. A row that holds only an image is a row like any
+-- other in normal mode, where the keys that edit are refused on it, and in insert mode it is
+-- passed over to the next row of text in the direction of travel.
 function M.keep_cursor_off_hashes()
 	local win = vim.api.nvim_get_current_win()
 	local buf = vim.api.nvim_win_get_buf(win)
 	local cursor = vim.api.nvim_win_get_cursor(win)
-	local previous, previous_top = cursor_rows[win], top_rows[win]
+	local previous = cursor_rows[win]
 	cursor_rows[win] = cursor[1]
-	top_rows[win] = vim.fn.line("w0", win)
 	local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1] or ""
 	if not line:find("##") then
 		return
@@ -942,70 +941,62 @@ function M.keep_cursor_off_hashes()
 		end
 	end
 
-	if not hashes_only(line) then
+	if not insert or not hashes_only(line) then
 		return
 	end
 
-	-- The cursor goes to the row of text past the hashes, in the direction it moved, when the
-	-- window shows that row. Else the view moves by the rows the cursor moved, as on any other row,
-	-- with the cursor on the row of text it came from while the window shows it, so each step of
-	-- the cursor scrolls the image a step until the text past it comes into view.
-	local first, last, top = steady_rows(win)
 	local step = previous and previous > cursor[1] and -1 or 1
-	local function text_row(direction, low, high)
+	for _, direction in ipairs({ step, -step }) do
 		local row = cursor[1]
 		while hashes_only(lines[row]) do
 			row = row + direction
 		end
-		return lines[row] and row >= low and row <= high and row or nil
-	end
-	local function go(row)
-		cursor_rows[win] = row
-		vim.api.nvim_win_set_cursor(win, { row, 0 })
-	end
-
-	-- A scroll of the view pushed the cursor here, off the screen it was on. It goes to the nearest
-	-- row of text on the screen, and stays under the image when the image fills the window.
-	if not previous or previous < top or previous > vim.fn.line("w$", win) then
-		local row = text_row(step, first, last) or text_row(-step, first, last)
-		if row then
-			go(row)
-		end
-		return
-	end
-
-	local row = text_row(step, first, last)
-	if row then
-		go(row)
-		return
-	end
-	local beside_box = false
-	for _, box in ipairs(boxes) do
-		beside_box = beside_box or (previous >= box.first and previous <= box.last and box.side ~= "centre")
-	end
-	if (hashes_only(lines[previous]) and not beside_box) or not text_row(step, 1, #lines) then
-		-- The cursor already rides under the image, or no text follows it: it keeps its row.
-		return
-	end
-	local moved = cursor[1] - previous
-	local new_top = top == previous_top and top + moved or top
-	new_top = math.max(1, math.min(new_top, #lines))
-	local height = vim.api.nvim_win_get_height(win)
-	local scrolloff = math.max(0, first - top)
-	local lnum = previous
-	if lnum < new_top + scrolloff or lnum > new_top + height - 1 - scrolloff then
-		-- The row the cursor came from leaves the screen: the cursor goes to the text past the
-		-- image when the window shows it, and else rides under the image.
-		row = text_row(step, top, vim.fn.line("w$", win))
-		if row then
-			go(row)
+		if lines[row] then
+			cursor_rows[win] = row
+			vim.api.nvim_win_set_cursor(win, { row, 0 })
 			return
 		end
-		lnum = cursor[1]
 	end
-	cursor_rows[win] = lnum
-	top_rows[win] = new_top
-	vim.fn.winrestview({ topline = new_top, lnum = lnum, col = 0 })
+end
+
+-- The keys that change the text or start insert mode in normal mode. In visual mode u and U
+-- change the case of the selection, so they change the text there too.
+local editing_keys = { [vim.keycode("<Del>")] = true }
+for key in ("iaIAoOsScCxXdDrRpPJ~<>=."):gmatch(".") do
+	editing_keys[key] = true
+end
+local visual_editing_keys = vim.tbl_extend("force", editing_keys, { u = true, U = true })
+
+-- Drops a typed key that edits while the cursor is on a row that holds only an image, so the rows
+-- of an image stay as the layout wrote them while the cursor moves over them.
+local function refuse_key(_, typed)
+	if typed == "" or vim.bo.filetype ~= "help" then
+		return
+	end
+	local mode = vim.api.nvim_get_mode()
+	local keys = mode.mode == "n" and editing_keys or (mode.mode:match("^[vV\22]") and visual_editing_keys)
+	if mode.blocking or not keys or not keys[typed] or not vim.api.nvim_get_current_line():find("##") then
+		return
+	end
+	local lines, boxes = M.snapshot(vim.api.nvim_get_current_buf())
+	if not image_only_row(lines, boxes, vim.api.nvim_win_get_cursor(0)[1]) then
+		return
+	end
+	vim.schedule(function()
+		vim.api.nvim_echo({ { "The rows of an image hold no text.", "WarningMsg" } }, false, {})
+	end)
+	return ""
+end
+
+local refusing = false
+
+-- Starts refusing the keys that edit on the rows of images. The refusal holds for every help
+-- buffer once started.
+function M.refuse_edits_on_images()
+	if not refusing then
+		refusing = true
+		vim.on_key(refuse_key, vim.api.nvim_create_namespace("help_image_rows"))
+	end
 end
 
 -- Called for 'formatexpr'. Typing beside a box is wrapped by the TextChangedI handler, so the wrap
