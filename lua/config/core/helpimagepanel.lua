@@ -1,6 +1,6 @@
--- The panel of an image in a help file: a small menu in the top right corner of the note's window
--- that lists the attributes of the image's link, one to a row, and changes them. A right click on
--- an image opens it, and so does K on the row of an image link:
+-- The panel of an image in a help file: a small menu at the top of the note's window, right of the
+-- text, that lists the attributes of the image's link, one to a row, and changes them. A right
+-- click on an image opens it, and so does K on the row of an image link:
 --
 --     [ image ]  court.png
 --     beside the text, on the left, 26 x 9 cells
@@ -612,7 +612,7 @@ local function set_keys(buf)
 	map("<MouseMove>", hover)
 end
 
--- Opens the panel of a link of a note in the top right corner of the note's window.
+-- Opens the panel of a link of a note at the top of the note's window, right of the text.
 local function open(note, note_win, link)
 	local row, gallery = link.row, link.gallery
 	close()
@@ -654,9 +654,14 @@ local function open(note, note_win, link)
 	vim.bo[buf].modifiable = false
 	vim.bo[buf].bufhidden = "wipe"
 
+	-- The panel stands at the top of the note's window, two cells right of the textwidth, where it
+	-- covers no text. In a window too narrow for that it stands at the window's right edge.
 	local info = vim.fn.getwininfo(note_win)[1]
 	local top = info.winrow - 1
-	local left = math.max(0, info.wincol - 1 + info.width - width - 2)
+	local textwidth = vim.bo[note].textwidth > 0 and vim.bo[note].textwidth or 80
+	local right_edge = info.wincol - 1 + info.width - width - 2
+	local beside_text = info.wincol - 1 + info.textoff + textwidth + 2
+	local left = math.max(0, math.min(beside_text, right_edge))
 	vim.api.nvim_buf_set_name(buf, "image " .. buf)
 	panel.win = vim.api.nvim_open_win(buf, true, {
 		relative = "editor",
