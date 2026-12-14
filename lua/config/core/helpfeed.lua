@@ -249,12 +249,17 @@ function M.update(root, out, config, notes)
 		state.notes[note.rel] = { sections = sections }
 	end
 
+	-- Items of the same time go in the order of their ids, so the state comes out the same each time.
 	table.sort(state.items, function(a, b)
-		return a.updated > b.updated
+		if a.updated ~= b.updated then
+			return a.updated > b.updated
+		end
+		return a.id < b.id
 	end)
 
+	-- The state is written indented and with its keys in order, so a change to it reads as a diff.
 	local file = assert(io.open(state_path, "wb"))
-	file:write(vim.json.encode(state))
+	file:write(vim.json.encode(state, { indent = "  ", sort_keys = true }) .. "\n")
 	file:close()
 
 	-- A note that turned private takes its items out of the feed, though the state keeps them.
