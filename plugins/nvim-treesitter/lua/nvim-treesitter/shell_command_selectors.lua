@@ -3,16 +3,13 @@ local utils = require "nvim-treesitter.utils"
 local uv = vim.uv or vim.loop
 
 -- Convert path for cmd.exe on Windows.
--- This is needed when vim.opt.shellslash is in use.
+-- stdpath() gives forward slashes on Windows even without shellslash, and cmd.exe reads "/Users"
+-- in "C:/Users/..." as a switch, so every path is converted.
 ---@param p string
 ---@return string
 local function cmdpath(p)
-  if vim.opt.shellslash:get() then
-    local r = p:gsub("/", "\\")
-    return r
-  else
-    return p
-  end
+  local r = p:gsub("/", "\\")
+  return r
 end
 
 local M = {}
