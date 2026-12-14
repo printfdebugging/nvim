@@ -670,7 +670,7 @@ local page_template = [[
 %s
 </div>
 </main>
-<div id="bars"><div id="statusline"><span id="file"></span><span id="right">%s</span></div><div id="cmdline"></div></div>
+<div id="bars"><div id="statusline"><span id="file"></span><span id="right">%s</span></div><div id="cmdline"><span id="message"></span><span id="count"></span></div></div>
 <script src="%stags.js"></script>
 <script src="%shelp.js"></script>
 </body>

@@ -7,8 +7,10 @@
   const lines = Array.from(buffer.querySelectorAll(":scope > .l"));
   const text = lines.map((line) => line.textContent);
   const cmdline = document.getElementById("cmdline");
+  const messageText = document.getElementById("message");
+  const countText = document.getElementById("count");
   const bars = document.getElementById("bars");
-  document.getElementById("file").textContent = `${name} [Help][RO]`;
+  document.getElementById("file").textContent = "[Help][RO]";
 
   const cursor = document.createElement("div");
   cursor.id = "cursor";
@@ -71,8 +73,11 @@
     window.scrollTo(window.scrollX, top);
   }
 
-  function message(value, isError) {
-    cmdline.textContent = value;
+  // The message line shows a message on the left and, for the file's own message, its line count
+  // on the right. A long message is cut short with an ellipsis and leaves the count in place.
+  function message(value, isError, lineCount = "") {
+    messageText.textContent = value;
+    countText.textContent = lineCount;
     cmdline.classList.toggle("error", Boolean(isError));
   }
 
@@ -553,7 +558,7 @@
         history.forward();
         break;
       case "C-g":
-        message(`"${name}" [readonly] ${lines.length} lines --${Math.round(((row + 1) * 100) / lines.length)}%--`, false);
+        message(`"${name}" --${Math.round(((row + 1) * 100) / lines.length)}%--`, false, `${lines.length}L`);
         break;
       case "/":
       case "?":
@@ -702,7 +707,7 @@
   } else {
     moveTo(0, 0);
   }
-  if (!cmdline.textContent) {
-    message(`"${name}" [readonly] ${lines.length}L`, false);
+  if (!messageText.textContent) {
+    message(`"${name}"`, false, `${lines.length}L`);
   }
 })();
