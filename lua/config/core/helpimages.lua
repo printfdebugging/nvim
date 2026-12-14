@@ -518,6 +518,13 @@ end
 -- Draws each image box: the image fits the block of hashes under its link, and the hashes and the link
 -- are hidden. A block whose size does not match the image is resized, as a single image gets the
 -- blank lines it needs. Returns whether an image size is still being read.
+-- A change worked out on one pass is written later, when its rows are still the rows of the
+-- buffer only if nothing changed the buffer in between, as another change worked out on the same
+-- pass. A change that finds the buffer changed is left to the pass that the other change brings.
+local function unchanged_since(buf, tick)
+	return vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_changedtick(buf) == tick
+end
+
 local function draw_boxes(buf, old, new, textwidth)
 	local helpbox = require("config.core.helpbox")
 	local lines, boxes = helpbox.snapshot(buf)
@@ -608,26 +615,20 @@ local function draw_boxes(buf, old, new, textwidth)
 	end
 
 	if resize then
-		-- The box is found again when the resize runs, as the lines may have changed since, as when
-		-- its link is edited again first. A box that is gone or moved is laid out on the next pass.
+		local tick = vim.api.nvim_buf_get_changedtick(buf)
 		vim.schedule(function()
-			if not vim.api.nvim_buf_is_valid(buf) then
+			if not unchanged_since(buf, tick) then
 				return
 			end
-			local _, now = helpbox.snapshot(buf)
-			for _, box in ipairs(now) do
-				if box.link == resize.box.link and box.name == resize.box.name then
-					helpbox.resize(buf, box, resize.width, resize.height, resize.side)
-					-- A box that took its new size is drawn at once, as the window it changed in may
-					-- not be the current one, where a change is drawn on the next TextChanged.
-					local _, after = helpbox.snapshot(buf)
-					for _, resized in ipairs(after) do
-						local rows = resized.last - resized.first + 1
-						if resized.link == box.link and resized.width == resize.width and rows == resize.height and resized.side == resize.side then
-							render(buf)
-						end
-					end
-					return
+			local box = resize.box
+			helpbox.resize(buf, box, resize.width, resize.height, resize.side)
+			-- A box that took its new size is drawn at once, as the window it changed in may not be
+			-- the current one, where a change is drawn on the next TextChanged.
+			local _, after = helpbox.snapshot(buf)
+			for _, resized in ipairs(after) do
+				local rows = resized.last - resized.first + 1
+				if resized.link == box.link and resized.width == resize.width and rows == resize.height and resized.side == resize.side then
+					render(buf)
 				end
 			end
 		end)
@@ -814,15 +815,16 @@ function render(buf)
 
 	waiting = draw_boxes(buf, old, new, textwidth) or waiting
 
+	local tick = vim.api.nvim_buf_get_changedtick(buf)
 	if hashes_for then
 		vim.schedule(function()
-			if vim.api.nvim_buf_is_valid(buf) then
+			if unchanged_since(buf, tick) then
 				vim.api.nvim_buf_set_lines(buf, hashes_for.after, hashes_for.after + hashes_for.count, false, hashes_for.lines)
 			end
 		end)
 	elseif convert then
 		vim.schedule(function()
-			if vim.api.nvim_buf_is_valid(buf) then
+			if unchanged_since(buf, tick) then
 				require("config.core.helpbox").convert(buf, convert.row, convert.blank, convert.width, convert.height, convert.side)
 			end
 		end)
