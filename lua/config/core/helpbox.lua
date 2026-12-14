@@ -1152,6 +1152,15 @@ function M.image_at(buf, row, col)
 	end
 end
 
+-- Opens an image file in a split on the right. Returns false when there is no such file.
+function M.open_image(path)
+	if not vim.uv.fs_stat(path) then
+		return false
+	end
+	vim.cmd("rightbelow vsplit " .. vim.fn.fnameescape(path))
+	return true
+end
+
 -- The buffer, row and screen column of the cell under the mouse, with the row counted from one and
 -- the column from zero, or nil off the text of a window. The column counts cells on the screen, so
 -- it holds past the end of a line too, where an image of a gallery is drawn beside a short link.
@@ -1171,11 +1180,7 @@ end
 function M.click()
 	local buf, row, col = M.mouse_cell()
 	local path = buf and vim.bo[buf].filetype == "help" and M.image_at(buf, row, col)
-	if path and vim.uv.fs_stat(path) then
-		vim.cmd("rightbelow vsplit " .. vim.fn.fnameescape(path))
-		return true
-	end
-	return false
+	return path and M.open_image(path) or false
 end
 
 return M

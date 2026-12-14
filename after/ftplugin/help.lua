@@ -84,5 +84,9 @@ vim.api.nvim_create_autocmd("InsertEnter", {
 	end,
 })
 box_key("n", "<LeftMouse>", helpbox.click)
+-- A right click on an image, or K on the row of its link, opens a panel that changes its link.
+local panel = require("config.core.helpimagepanel")
+box_key("n", "<RightMouse>", panel.open_at_mouse)
+box_key("n", "K", panel.open_at_cursor)
 
 vim.cmd("wincmd L")

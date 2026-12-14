@@ -591,7 +591,9 @@ local function draw_boxes(buf, old, new, textwidth)
 			end
 			placement.options = options
 			placement.link = { row = box.link }
+			-- A box keeps the lines it has, as an image of a gallery does.
 			placement.gallery = true
+			placement.box = true
 			new[key] = placement
 			old[key] = nil
 		else
@@ -829,6 +831,30 @@ function render(buf)
 			render(buf)
 		end, 200)
 	end
+end
+
+-- The link of the image drawn on a cell of a buffer, or of the image whose link is on that row:
+-- { row, first, last, gallery }, with the row counted from one and first and last the columns of
+-- its two bars, counted from zero. The cell's column is counted from zero.
+-- An image drawn on the cell wins over a link on its row, as the images of a gallery are drawn over
+-- the rows of its links.
+function M.link_at(buf, row, col)
+	local on_row
+	for _, placement in pairs(placed[buf] or {}) do
+		local options = placement.options
+		local range = options and options.range
+		if range and range[3] == range[1] then
+			local link = { row = range[1], first = range[2], last = range[4] - 1, gallery = placement.gallery and not placement.box or false }
+			local at = options.at
+			if at and row >= at[1] and row < at[1] + options.max_height and col >= at[2] and col < at[2] + options.max_width then
+				return link
+			end
+			if row == link.row then
+				on_row = link
+			end
+		end
+	end
+	return on_row
 end
 
 function M.setup()
