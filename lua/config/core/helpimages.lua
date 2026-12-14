@@ -507,8 +507,11 @@ local function draw_boxes(buf, old, new, textwidth)
 			height = limits.max_height
 			width = math.max(2, math.floor(height * ratio + 0.5))
 		end
-		if not resize and (width ~= box.width or height ~= box.last - box.first + 1) then
-			resize = { box = box, width = width, height = height }
+		-- A box in the middle that takes a new width, as when the size in its link is edited, moves to
+		-- the left when its image has a size and leaves room beside it.
+		local side = box.side == "centre" and width ~= box.width and helpbox.side_for(box, width, textwidth) or box.side
+		if not resize and (width ~= box.width or height ~= box.last - box.first + 1 or side ~= box.side) then
+			resize = { box = box, width = width, height = height, side = side }
 		end
 
 		local column = box.column
@@ -568,7 +571,7 @@ local function draw_boxes(buf, old, new, textwidth)
 	if resize then
 		vim.schedule(function()
 			if vim.api.nvim_buf_is_valid(buf) then
-				helpbox.resize(buf, resize.box, resize.width, resize.height)
+				helpbox.resize(buf, resize.box, resize.width, resize.height, resize.side)
 			end
 		end)
 	end
@@ -630,7 +633,8 @@ function render(buf)
 					height = limits.max_height
 					width = math.max(2, math.floor(height * ratio + 0.5))
 				end
-				convert = { row = first.row, blank = first.blank, width = width, height = height }
+				local side = require("config.core.helpbox").side_for(link, width, textwidth)
+				convert = { row = first.row, blank = first.blank, width = width, height = height, side = side }
 			end
 			goto next_group
 		end
@@ -757,7 +761,7 @@ function render(buf)
 	elseif convert then
 		vim.schedule(function()
 			if vim.api.nvim_buf_is_valid(buf) then
-				require("config.core.helpbox").convert(buf, convert.row, convert.blank, convert.width, convert.height)
+				require("config.core.helpbox").convert(buf, convert.row, convert.blank, convert.width, convert.height, convert.side)
 			end
 		end)
 	end

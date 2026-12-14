@@ -58,12 +58,14 @@ function M.text_of(box, line)
 end
 
 -- The line of a box that holds the given text, with the dots of the right side ending at the margin.
+-- A line of the left side always holds the gap, so the cursor has a place after the dots on a line
+-- without text.
 function M.line_of(box, text, textwidth)
 	local dots = string.rep(".", box.width)
 	if box.side == "centre" then
 		return string.rep(" ", math.max(0, math.floor((textwidth - box.width) / 2))) .. dots
 	elseif box.side == "left" then
-		return text == "" and dots or (dots .. M.GAP .. text)
+		return dots .. M.GAP .. text
 	end
 	local column = math.max(0, textwidth - box.width)
 	return text .. string.rep(" ", math.max(#M.GAP, column - width_of(text))) .. dots
@@ -133,6 +135,20 @@ function M.at(lines, row)
 			return box
 		end
 	end
+end
+
+-- Whether an image link gives the image a size: cellw, cellh, width or height.
+function M.sized(link)
+	return (link.cell_width or link.cell_height or link.pixel_width or link.pixel_height) ~= nil
+end
+
+-- The side a box of the given width takes. An image with a size stands on the left, with text
+-- beside it, when it leaves room for the text. Any other image stands in the middle.
+function M.side_for(link, width, textwidth)
+	if M.sized(link) and width <= textwidth - #M.GAP - 10 then
+		return "left"
+	end
+	return "centre"
 end
 
 -- The size of a box in cells for an image of the given aspect, the width of its cells over their
@@ -430,9 +446,9 @@ function M.relayout(buf, row, options)
 	return true
 end
 
--- Gives a box a new size: the block gets the new width and height, and the text beside it wraps to
--- the new room, carrying on under the box when it no longer fits.
-function M.resize(buf, box, width, height)
+-- Gives a box a new size and side: the block gets the new width and height, and the text beside it
+-- wraps to the new room, carrying on under the box when it no longer fits.
+function M.resize(buf, box, width, height, side)
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 	local carried_rows = continuation(lines, box)
 	local texts, carried = {}, {}
@@ -444,7 +460,7 @@ function M.resize(buf, box, width, height)
 	end
 
 	local textwidth = vim.bo[buf].textwidth > 0 and vim.bo[buf].textwidth or 78
-	local laid_box = vim.tbl_extend("force", box, { width = width })
+	local laid_box = vim.tbl_extend("force", box, { width = width, side = side or box.side })
 	local new_lines = layout(laid_box, texts, carried, textwidth, height)
 	local old_last = box.last + #carried_rows
 	if not vim.deep_equal(vim.list_slice(lines, box.first, old_last), new_lines) then
@@ -452,11 +468,11 @@ function M.resize(buf, box, width, height)
 	end
 end
 
--- Turns the blank lines under the image link on row link into a centred block of dots of the given
--- size, followed by one blank line, as the image keeps one spare line under it.
-function M.convert(buf, link, blank, width, height)
+-- Turns the blank lines under the image link on row link into a block of dots of the given size and
+-- side, followed by one blank line, as the image keeps one spare line under it.
+function M.convert(buf, link, blank, width, height, side)
 	local textwidth = textwidth_of(vim.bo[buf].textwidth)
-	local box = { side = "centre", width = width }
+	local box = { side = side, width = width }
 	local block = {}
 	for _ = 1, height do
 		table.insert(block, M.line_of(box, "", textwidth))
