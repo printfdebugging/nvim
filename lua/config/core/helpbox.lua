@@ -1,6 +1,7 @@
 -- An image box in a help file: an image link alone on its line, and under it a block of dots that
 -- marks where the image stands. Dots at the start of the lines put the image on the left and the
--- text on its right, dots at the end of the lines the other way round:
+-- text on its right, dots that end at the margin the other way round, and dots with only spaces
+-- around them stand the image in the middle, with no text beside it:
 --
 --    |court.png cellw=26|
 --    ..........................   A court is 13.4 by 6.1 metres, which is
@@ -20,21 +21,36 @@ local function width_of(text)
 	return text:find("[\128-\255]") and vim.api.nvim_strwidth(text) or #text
 end
 
--- The side and the number of dots of a line of a box, or nil for any other line.
-local function dots_of(line)
+local function textwidth_of(textwidth)
+	if textwidth and textwidth > 0 then
+		return textwidth
+	end
+	return vim.bo.textwidth > 0 and vim.bo.textwidth or 78
+end
+
+-- The side, the number of dots and the column they start at of a line of a box, or nil for any
+-- other line. Dots after spaces alone are on the right when they end at the margin, and in the
+-- middle otherwise.
+local function dots_of(line, textwidth)
 	local left = line:match("^(%.%.+)")
 	if left and not line:sub(#left + 1, #left + 1):match("%.") then
-		return "left", #left
+		return "left", #left, 0
 	end
-	local right = line:match("(%.%.+)%s*$")
-	if right then
-		return "right", #right
+	local before, right = line:match("^(.-)(%.%.+)%s*$")
+	if not right then
+		return nil
 	end
+	if before:match("%S") or #before + #right == textwidth then
+		return "right", #right, #before
+	end
+	return "centre", #right, #before
 end
 
 -- The text of a line of a box, without its dots and the gap beside them.
 function M.text_of(box, line)
-	if box.side == "left" then
+	if box.side == "centre" then
+		return ""
+	elseif box.side == "left" then
 		return vim.trim(line:sub(box.width + 1))
 	end
 	local last = line:find("%.%.+%s*$")
@@ -44,7 +60,9 @@ end
 -- The line of a box that holds the given text, with the dots of the right side ending at the margin.
 function M.line_of(box, text, textwidth)
 	local dots = string.rep(".", box.width)
-	if box.side == "left" then
+	if box.side == "centre" then
+		return string.rep(" ", math.max(0, math.floor((textwidth - box.width) / 2))) .. dots
+	elseif box.side == "left" then
 		return text == "" and dots or (dots .. M.GAP .. text)
 	end
 	local column = math.max(0, textwidth - box.width)
@@ -58,22 +76,24 @@ end
 
 -- The boxes of a buffer's lines. Rows are 1-based: link is the row of the image link, and first and
 -- last are the rows of the dots. Each box carries the link's name and its size fields.
-function M.find(lines)
+function M.find(lines, textwidth)
+	textwidth = textwidth_of(textwidth)
 	local boxes = {}
 	for row, line in ipairs(lines) do
 		local first, last, inner = line:find("|([^|]+)|")
 		local alone = first and (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$")
 		local name = alone and inner:match("^(%S+)")
 		local extension = name and name:match("%.(%w+)$")
-		local side, width
+		local side, width, column
 		if lines[row + 1] then
-			side, width = dots_of(lines[row + 1])
+			side, width, column = dots_of(lines[row + 1], textwidth)
 		end
 		if extension and formats[extension:lower()] and side then
 			local stop = row + 1
 			while lines[stop + 1] do
-				local next_side, next_width = dots_of(lines[stop + 1])
-				if next_side ~= side or next_width ~= width then
+				local next_side, next_width, next_column = dots_of(lines[stop + 1], textwidth)
+				local same_place = side ~= "centre" or next_column == column
+				if next_side ~= side or next_width ~= width or not same_place then
 					break
 				end
 				stop = stop + 1
@@ -84,6 +104,7 @@ function M.find(lines)
 				last = stop,
 				side = side,
 				width = width,
+				column = column,
 				name = name,
 				link_first = first - 1,
 				link_last = last,
@@ -101,6 +122,9 @@ end
 -- The box whose dots are on the given row, if any.
 function M.at(lines, row)
 	for _, box in ipairs(M.find(lines)) do
+		if box.side == "centre" and row >= box.first and row <= box.last then
+			return nil
+		end
 		if row >= box.first and row <= box.last then
 			return box
 		end
@@ -109,12 +133,13 @@ end
 
 -- The size of a box in cells for an image of the given aspect, the width of its cells over their
 -- height. cellw and cellh win over width and height, which are pixels; both keep the aspect.
-function M.size(box, aspect, cell, textwidth)
-	local most = textwidth - #M.GAP - 10
+-- An image without a size takes default_width columns.
+function M.size(box, aspect, cell, textwidth, default_width)
+	local most = box.side == "centre" and textwidth or (textwidth - #M.GAP - 10)
 	local width = box.cell_width or (box.pixel_width and math.ceil(box.pixel_width / cell.width))
 	local height = box.cell_height or (box.pixel_height and math.ceil(box.pixel_height / cell.height))
 	if not width and not height then
-		width = math.floor((textwidth - #M.GAP) / 2)
+		width = default_width or math.floor((textwidth - #M.GAP) / 2)
 	end
 
 	local w, h
@@ -421,6 +446,19 @@ function M.resize(buf, box, width, height)
 	if not vim.deep_equal(vim.list_slice(lines, box.first, old_last), new_lines) then
 		vim.api.nvim_buf_set_lines(buf, box.first - 1, old_last, false, new_lines)
 	end
+end
+
+-- Turns the blank lines under the image link on row link into a centred block of dots of the given
+-- size, followed by one blank line, as the image keeps one spare line under it.
+function M.convert(buf, link, blank, width, height)
+	local textwidth = textwidth_of(vim.bo[buf].textwidth)
+	local box = { side = "centre", width = width }
+	local block = {}
+	for _ = 1, height do
+		table.insert(block, M.line_of(box, "", textwidth))
+	end
+	table.insert(block, "")
+	vim.api.nvim_buf_set_lines(buf, link, link + blank, false, block)
 end
 
 -- Lays out every box of a buffer again, from the bottom up so earlier rows stay where they are.

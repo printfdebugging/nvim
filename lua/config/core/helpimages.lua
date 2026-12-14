@@ -108,6 +108,8 @@ local function find_links(buf)
 					path = path,
 					broken = not readable(path, extension, stats[path]),
 					width = tonumber(inner:match("width=(%d+)")),
+					cell_width = tonumber(inner:match("cellw=(%d+)")),
+					cell_height = tonumber(inner:match("cellh=(%d+)")),
 					height = tonumber(inner:match("height=(%d+)")),
 				})
 			end
@@ -449,12 +451,22 @@ local function draw_boxes(buf, old, new, textwidth)
 			goto next_box
 		end
 
-		local width, height = helpbox.size(box, ratio, { width = cell.cell_width, height = cell.cell_height }, textwidth)
+		-- A centred image without a size is as wide as a plain image was, and as high as one may be.
+		local limits = Snacks.image.config.doc
+		local default_width = box.side == "centre" and math.min(limits.max_width, textwidth - 2 * margin) or nil
+		local width, height = helpbox.size(box, ratio, { width = cell.cell_width, height = cell.cell_height }, textwidth, default_width)
+		if box.side == "centre" and height > limits.max_height then
+			height = limits.max_height
+			width = math.max(2, math.floor(height * ratio + 0.5))
+		end
 		if not resize and (width ~= box.width or height ~= box.last - box.first + 1) then
 			resize = { box = box, width = width, height = height }
 		end
 
-		local column = box.side == "left" and 0 or math.max(0, textwidth - box.width)
+		local column = box.column
+		if box.side == "right" then
+			column = math.max(0, textwidth - box.width)
+		end
 		vim.api.nvim_buf_set_extmark(buf, namespace, box.link - 1, box.link_first, { end_col = box.link_last, conceal = "" })
 		for row = box.first, box.last do
 			vim.api.nvim_buf_set_extmark(buf, namespace, row - 1, column, {
@@ -542,11 +554,33 @@ function render(buf)
 
 	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
 
+	-- An image alone on its line takes a centred block of dots in place of the blank lines under it,
+	-- and is drawn as a box from then on. One image turns at a time, and the pass starts again.
+	local convert = nil
+
 	for _, whole in ipairs(group_links(find_links(buf))) do
 		local group = whole
 		local first = whole[1]
 		local last = whole[#whole]
 		if #group == 1 and first.broken then
+			goto next_group
+		end
+
+		if #group == 1 and first.alone then
+			local ratio = aspect(first.path)
+			if ratio == nil then
+				waiting = true
+			elseif not convert then
+				local limits = Snacks.image.config.doc
+				local link = { side = "centre", pixel_width = first.width, pixel_height = first.height, cell_width = first.cell_width, cell_height = first.cell_height }
+				local sizes = { width = cell.cell_width, height = cell.cell_height }
+				local width, height = require("config.core.helpbox").size(link, ratio, sizes, textwidth, math.min(limits.max_width, textwidth - 2 * margin))
+				if height > limits.max_height then
+					height = limits.max_height
+					width = math.max(2, math.floor(height * ratio + 0.5))
+				end
+				convert = { row = first.row, blank = first.blank, width = width, height = height }
+			end
 			goto next_group
 		end
 
@@ -657,6 +691,14 @@ function render(buf)
 	end
 
 	waiting = draw_boxes(buf, old, new, textwidth) or waiting
+
+	if convert then
+		vim.schedule(function()
+			if vim.api.nvim_buf_is_valid(buf) then
+				require("config.core.helpbox").convert(buf, convert.row, convert.blank, convert.width, convert.height)
+			end
+		end)
+	end
 
 	for _, placement in pairs(old) do
 		close(buf, placement)
