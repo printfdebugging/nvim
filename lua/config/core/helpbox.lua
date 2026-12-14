@@ -84,8 +84,12 @@ function M.find(lines, textwidth)
 		local alone = first and (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$")
 		local name = alone and inner:match("^(%S+)")
 		local extension = name and name:match("%.(%w+)$")
+		-- The links of a gallery stand on lines next to each other, and the dots under the last one
+		-- belong to the gallery.
+		local above = lines[row - 1]
+		local in_gallery = above and above:match("^%s*|[^|%s]+%.%a+[^|]*|%s*$") ~= nil
 		local side, width, column
-		if lines[row + 1] then
+		if lines[row + 1] and not in_gallery then
 			side, width, column = dots_of(lines[row + 1], textwidth)
 		end
 		if extension and formats[extension:lower()] and side then
@@ -474,6 +478,11 @@ end
 -- The rows a reflow of prose must leave alone: the link and the dots of every box.
 function M.rows(lines)
 	local rows = {}
+	for row, line in ipairs(lines) do
+		if line:find("%.%.") and line:match("^[%s%.]+$") then
+			rows[row] = true
+		end
+	end
 	for _, box in ipairs(M.find(lines)) do
 		for row = box.link, box.last do
 			rows[row] = true
@@ -615,7 +624,7 @@ function M.image_at(buf, row, col)
 		if extension and formats[extension:lower()] then
 			return vim.fs.joinpath(dir, name)
 		end
-		if not line:match("^%s*$") then
+		if not line:match("^[%s%.]*$") then
 			return nil
 		end
 	end

@@ -96,7 +96,7 @@ local function find_links(buf)
 			if path and stats[path] then
 				local alone = (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$") ~= nil
 				local blank = 0
-				while alone and lines[row + blank + 1] and lines[row + blank + 1]:match("^%s*$") do
+				while alone and lines[row + blank + 1] and lines[row + blank + 1]:match("^[%s%.]*$") do
 					blank = blank + 1
 				end
 				table.insert(found, {
@@ -244,6 +244,54 @@ local function scaled(path, options)
 		start_scaling()
 	end
 	return nil
+end
+
+-- The lines of dots under a gallery: on each row from after to last, a dot in every cell an image
+-- of the gallery covers, and spaces in the gaps.
+local function gallery_dots(options, after, last, textwidth)
+	local lines = {}
+	for row = after + 1, last do
+		local cells = {}
+		local width = 0
+		for _, option in ipairs(options) do
+			if row >= option.at[1] and row <= option.at[1] + option.max_height - 1 then
+				for column = option.at[2], math.min(option.at[2] + option.max_width, textwidth) - 1 do
+					cells[column] = true
+					width = math.max(width, column + 1)
+				end
+			end
+		end
+
+		local line = {}
+		for column = 0, width - 1 do
+			table.insert(line, cells[column] and "." or " ")
+		end
+		table.insert(lines, table.concat(line))
+	end
+	return lines
+end
+
+-- The lines under a gallery's last link that hold its dots: lines of dots, the empty lines between
+-- its rows, and one blank line after. Before the first dots, all the blank lines under it.
+local function gallery_area(lines, blank)
+	if not (lines[1] and lines[1]:find("%.%.")) then
+		return blank
+	end
+
+	local count = 0
+	while lines[count + 1] do
+		local line = lines[count + 1]
+		local dots = line:find("%.%.") ~= nil
+		local gap = line == "" and lines[count + 2] and lines[count + 2]:find("%.%.") ~= nil
+		if not dots and not gap then
+			break
+		end
+		count = count + 1
+	end
+	if lines[count + 1] == "" then
+		count = count + 1
+	end
+	return count
 end
 
 -- After an undo the buffer is left as it is, so the undone change can still be redone.
@@ -468,10 +516,13 @@ local function draw_boxes(buf, old, new, textwidth)
 			column = math.max(0, textwidth - box.width)
 		end
 		vim.api.nvim_buf_set_extmark(buf, namespace, box.link - 1, box.link_first, { end_col = box.link_last, conceal = "" })
+		-- The spaces over the dots sit under every other mark, so the placeholder cells snacks writes
+		-- for the image are drawn over them, and only the dots the image leaves uncovered are hidden.
 		for row = box.first, box.last do
 			vim.api.nvim_buf_set_extmark(buf, namespace, row - 1, column, {
 				virt_text = { { string.rep(" ", box.width) } },
 				virt_text_pos = "overlay",
+				priority = 1,
 			})
 		end
 
@@ -544,7 +595,6 @@ function render(buf)
 	local unchanged = edit == nil and laid_out_for[buf] == layout
 	laid_out_for[buf] = layout
 	local first_row, last_row = rows_in_reach(buf)
-	local grow = nil
 	local waiting = false
 	local current = {}
 	local area_at = {}
@@ -557,6 +607,7 @@ function render(buf)
 	-- An image alone on its line takes a centred block of dots in place of the blank lines under it,
 	-- and is drawn as a box from then on. One image turns at a time, and the pass starts again.
 	local convert = nil
+	local dots_for = nil
 
 	for _, whole in ipairs(group_links(find_links(buf))) do
 		local group = whole
@@ -600,12 +651,17 @@ function render(buf)
 		local options
 		if gallery then
 			local covered
-			local room = last.row - first.row + last.blank
 			options, covered = gallery_options(group, aspects, textwidth, first.row, last.row + last.blank)
 			if not options then
 				waiting = true
-			elseif not grow and covered + 1 > room then
-				grow = { after = last.row + last.blank, count = covered + 1 - room }
+			elseif not dots_for then
+				local wanted = gallery_dots(options, last.row, first.row + covered, textwidth)
+				table.insert(wanted, "")
+				local under = vim.api.nvim_buf_get_lines(buf, last.row, last.row + last.blank, false)
+				local count = gallery_area(under, last.blank)
+				if not vim.deep_equal(vim.list_slice(under, 1, count), wanted) then
+					dots_for = { after = last.row, count = count, lines = wanted }
+				end
 			end
 		else
 			options = { single_options(group[1], textwidth) }
@@ -692,7 +748,13 @@ function render(buf)
 
 	waiting = draw_boxes(buf, old, new, textwidth) or waiting
 
-	if convert then
+	if dots_for then
+		vim.schedule(function()
+			if vim.api.nvim_buf_is_valid(buf) then
+				vim.api.nvim_buf_set_lines(buf, dots_for.after, dots_for.after + dots_for.count, false, dots_for.lines)
+			end
+		end)
+	elseif convert then
 		vim.schedule(function()
 			if vim.api.nvim_buf_is_valid(buf) then
 				require("config.core.helpbox").convert(buf, convert.row, convert.blank, convert.width, convert.height)
@@ -714,11 +776,6 @@ function render(buf)
 		end
 	end
 
-	if grow then
-		vim.schedule(function()
-			add_blank_lines(buf, grow.after, grow.count)
-		end)
-	end
 
 	-- A gallery is laid out once the size of every image in it has been read.
 	if waiting then
