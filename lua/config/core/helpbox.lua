@@ -261,12 +261,21 @@ function M.size(box, aspect, cell, textwidth, default_width)
 	return w, math.max(1, math.floor(h + 0.5))
 end
 
+-- Whether a line is prose: text against the left edge that is none of a modeline, a rule, a
+-- heading with ~ or a *tag*, a link alone on its line, or a row of a box.
+local function is_prose(line)
+	if not line or not line:match("^%S") or hashes_of(line) then
+		return false
+	end
+	return not (line:match("^vim:") or line:match("^%-%-%-") or line:find("~%s*$") or line:find("%*[^%s*]+%*%s*$") or line:match("^|[^|]+|%s*$"))
+end
+
 -- The lines under a box that carry on its last paragraph: text against the left edge, up to a blank
 -- line or a line that is something other than prose.
 local function prose_under(lines, last)
 	local rows = {}
 	local row = last + 1
-	while lines[row] and lines[row]:match("^%S") and not lines[row]:match("^vim:") and not lines[row]:match("^%-%-%-") and not lines[row]:find("~%s*$") and not hashes_of(lines[row]) do
+	while is_prose(lines[row]) do
 		table.insert(rows, row)
 		row = row + 1
 	end
@@ -538,8 +547,17 @@ end
 function M.resize(buf, box, width, height, side)
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 	local carried_rows = continuation(lines, box)
+	-- A box that leaves the middle takes the paragraph after it beside it, as text flows around an
+	-- image that a word processor stops keeping on a line of its own.
+	if box.side == "centre" and side and side ~= "centre" and lines[box.last + 1] == "" then
+		carried_rows = prose_under(lines, box.last + 1)
+		if #carried_rows > 0 then
+			table.insert(carried_rows, 1, box.last + 1)
+		end
+	end
+	-- A box in the middle has no text beside it, so its rows give none.
 	local texts, carried = {}, {}
-	for r = box.first, box.last do
+	for r = box.first, box.side == "centre" and box.first - 1 or box.last do
 		table.insert(texts, M.text_of(box, lines[r]))
 	end
 	for _, r in ipairs(carried_rows) do
