@@ -3,10 +3,10 @@
 -- the root of the site, so a rebuilt build folder keeps the history. The file returns a Lua table,
 -- indented and with its keys in order, so a change to it reads as a diff.
 --
--- The notes as they were last published are kept in the git repository of the site, as a tree
--- that the ref refs/feed/published names, and a change is found by comparing a note with its
--- version there. The tree is made from the notes as they are, committed or not, without touching
--- the index or a branch, and a push of the branches leaves it out.
+-- The notes are in a git repository, and the state keeps the commit that was last published. A
+-- change is found by comparing each note with its version in that commit. A publish while a note
+-- has changes that are not committed leaves the feed as it was, as a commit is all the state can
+-- name, and the next publish from a commit takes in every change since.
 
 local M = {}
 
@@ -143,8 +143,9 @@ local function split(note)
 	return result, order, entries
 end
 
--- The state in feed-state.lua in root, or in feed-state.json, where it was kept before. A state
--- written before the published notes were kept in git also holds the sections of each note.
+-- The state in feed-state.lua in root, or in feed-state.json, where it was kept before: { items,
+-- published }, with published the commit that was last published. A state written before the
+-- commit was kept holds the sections of each note in notes instead.
 local function read_state(root)
 	local state
 	local chunk = loadfile(vim.fs.joinpath(root, "feed-state.lua"))
@@ -225,12 +226,9 @@ local function changed_lines(old, new)
 	return added, removed
 end
 
-local PUBLISHED_REF = "refs/feed/published"
-
--- Runs git in root, with the given environment added and the given input, and returns its output,
--- or nil when it fails.
-local function git(root, args, env, input)
-	local result = vim.system(vim.list_extend({ "git", "-C", root }, args), { text = true, env = env, stdin = input }):wait()
+-- Runs git in root and returns its output, or nil when it fails.
+local function git(root, args)
+	local result = vim.system(vim.list_extend({ "git", "-C", root }, args), { text = true }):wait()
 	return result.code == 0 and result.stdout or nil
 end
 
@@ -239,56 +237,19 @@ local function note_path(rel)
 	return rel == "" and "index.txt" or (rel .. "/index.txt")
 end
 
--- The tree of the notes as last published, or nil when there is none or root is not in a git
--- repository.
-local function published_tree(root)
-	local tree = git(root, { "rev-parse", "--quiet", "--verify", PUBLISHED_REF .. "^{tree}" })
-	return tree and vim.trim(tree)
-end
-
--- The lines of a note as last published, or nil for a note that was not.
-local function published_lines(root, tree, rel)
-	local text = git(root, { "show", tree .. ":./" .. note_path(rel) })
-	return text and vim.split(text:gsub("\n$", ""), "\n", { plain = true })
-end
-
--- Keeps the lines of the notes as published as the notes last published: the lines of each note
--- go into the repository as a file at the note's path in a temporary index, which becomes a tree
--- that the ref names. The lines are the ones compared, as the publisher read them, so a note
--- that a publish changes as it reads it, as by turning its old dots into hashes, is the same the
--- next time.
-local function keep_published(root, notes)
-	local env = { GIT_INDEX_FILE = vim.fn.tempname() }
-	local kept = true
-	for _, note in ipairs(notes) do
-		local blob = git(root, { "hash-object", "-w", "--stdin" }, nil, table.concat(note.lines, "\n") .. "\n")
-		kept = kept and blob ~= nil and git(root, { "update-index", "--add", "--cacheinfo", "100644," .. vim.trim(blob) .. "," .. note_path(note.rel) }, env) ~= nil
-	end
-	local tree = kept and git(root, { "write-tree" }, env)
-	if tree then
-		git(root, { "update-ref", PUBLISHED_REF, vim.trim(tree) })
-	end
-	os.remove(env.GIT_INDEX_FILE)
-end
-
--- Updates feed-state.lua in root with the notes as they are now, and writes feed.xml into out.
--- Each note is { rel, title, url, lines, headings, description, changed }, headings a map from a
--- zero based row to its level, and changed the time of the file in Atom's form. headings_of gives
--- the headings of the lines of a note as they were last published, in the same form.
-function M.update(root, out, config, notes, headings_of)
-	local state = read_state(root)
-	local tree = published_tree(root)
-	if not tree and not git(root, { "rev-parse", "--git-dir" }) then
-		vim.notify("Publish: the notes are not in a git repository, so the feed finds no changes", vim.log.levels.WARN)
-	end
-	-- The sections of a note as last published. The sections a state from before git kept them
-	-- serve until the first tree is made.
+-- Adds the items for the notes as they are now to the state, comparing each with its version in
+-- the commit last published. read_old reads the lines of a note's file as the notes are read,
+-- and gives { lines, headings, private }.
+local function add_items(root, state, notes, read_old)
+	-- The sections of a note as last published, or nil for a note that was not. The sections a
+	-- state kept before the commit was kept serve once.
 	local function published_sections(rel)
-		if not tree then
+		if not state.published then
 			return state.notes[rel] and state.notes[rel].sections
 		end
-		local lines = published_lines(root, tree, rel)
-		return lines and (split({ lines = lines, headings = headings_of(lines) }))
+		local text = git(root, { "show", state.published .. ":./" .. note_path(rel) })
+		local old = text and read_old(vim.split(text:gsub("\n$", ""), "\n", { plain = true }))
+		return old and not old.private and (split(old)) or nil
 	end
 	local items_by_id = {}
 	for _, item in ipairs(state.items) do
@@ -306,10 +267,8 @@ function M.update(root, out, config, notes, headings_of)
 		end
 	end
 
-	local public = {}
 	local today = os.date("!%Y-%m-%d")
 	for _, note in ipairs(notes) do
-		public[note.rel] = true
 		local sections, order, entries = split(note)
 		local before = published_sections(note.rel)
 
@@ -375,10 +334,40 @@ function M.update(root, out, config, notes, headings_of)
 		end
 		return a.id < b.id
 	end)
+end
 
-	state.notes = nil
-	write_state(root, state)
-	keep_published(root, notes)
+-- Updates feed-state.lua in root with the notes as they are now, when they are committed, and
+-- writes feed.xml into out. Each note is { rel, title, url, lines, headings, description, changed },
+-- headings a map from a zero based row to its level, and changed the time of the file in Atom's
+-- form. read_old reads the lines of a note's file as the notes are read, and gives { lines,
+-- headings, private }.
+function M.update(root, out, config, notes, read_old)
+	local state = read_state(root)
+	local public = {}
+	for _, note in ipairs(notes) do
+		public[note.rel] = true
+	end
+
+	-- Only the public notes count, so a private note can stay uncommitted.
+	local status = { "status", "--porcelain", "--untracked-files=all", "--" }
+	for _, note in ipairs(notes) do
+		table.insert(status, note_path(note.rel))
+	end
+	local head = git(root, { "rev-parse", "--verify", "--quiet", "HEAD" })
+	local uncommitted = head and git(root, status)
+	if not head then
+		vim.notify("Publish: the notes are not in a git repository with a commit, so the feed is left as it was", vim.log.levels.WARN)
+	elseif uncommitted ~= "" then
+		vim.notify("Publish: a note has changes that are not committed, so the feed is left as it was", vim.log.levels.WARN)
+	else
+		if state.published and not git(root, { "cat-file", "-e", state.published .. "^{commit}" }) then
+			vim.notify("Publish: the commit last published is gone, so every note counts as new", vim.log.levels.WARN)
+		end
+		add_items(root, state, notes, read_old)
+		state.published = vim.trim(head)
+		state.notes = nil
+		write_state(root, state)
+	end
 
 	-- A note that turned private takes its items out of the feed, though the state keeps them.
 	local base = config.url:gsub("/$", "")

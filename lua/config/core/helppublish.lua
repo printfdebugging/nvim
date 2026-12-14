@@ -1116,6 +1116,18 @@ local function is_private(buf)
 	return false
 end
 
+-- Reads the lines of a note's file as a note is read: { lines, headings, private }, with dots that
+-- marked an image's cells as hashes, the headings by row as structure finds them, and whether the
+-- note is private.
+local function read_lines(lines)
+	local buf = vim.api.nvim_create_buf(false, true)
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+	require("config.core.helpbox").convert_dots(buf)
+	local note = { lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false), headings = structure(buf).headings, private = is_private(buf) }
+	vim.api.nvim_buf_delete(buf, { force = true })
+	return note
+end
+
 -- The names and places of the links in a note, taglinks and links with fields alike.
 local function note_links(note)
 	local links = {}
@@ -1256,14 +1268,7 @@ function M.publish(root, out, options)
 		for _, note in ipairs(public) do
 			table.insert(feed_notes, note.feed)
 		end
-		require("config.core.helpfeed").update(root, out, config, feed_notes, function(lines)
-			-- The headings of lines that are no longer in a buffer, found the way a note's are.
-			local buf = vim.api.nvim_create_buf(false, true)
-			vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-			local headings = structure(buf).headings
-			vim.api.nvim_buf_delete(buf, { force = true })
-			return headings
-		end)
+		require("config.core.helpfeed").update(root, out, config, feed_notes, read_lines)
 	end
 
 	-- Search engines find every public page from the sitemap, with the day its note last changed.
