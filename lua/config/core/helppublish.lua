@@ -69,11 +69,54 @@ local function u32(data, at)
 	return ((a * 256 + b) * 256 + c) * 256 + d
 end
 
+-- The number in count bytes of data from at, the lowest byte first.
+local function le(data, at, count)
+	local value = 0
+	for index = at + count - 1, at, -1 do
+		value = value * 256 + data:byte(index)
+	end
+	return value
+end
+
+-- The width and height of a WebP image, from the header of its lossy, lossless or extended format.
+local function webp_size(data)
+	local format = data:sub(13, 16)
+	if format == "VP8 " and #data >= 30 then
+		return le(data, 27, 2) % 16384, le(data, 29, 2) % 16384
+	elseif format == "VP8L" and #data >= 25 then
+		local bits = le(data, 22, 4)
+		return bits % 16384 + 1, math.floor(bits / 16384) % 16384 + 1
+	elseif format == "VP8X" and #data >= 30 then
+		return le(data, 25, 3) + 1, le(data, 28, 3) + 1
+	end
+end
+
+-- The width and height of an image whose header is not read here, such as AVIF, as ImageMagick
+-- reads them, the way helpimages measures it in the terminal.
+local function identify_size(path)
+	if vim.fn.executable("magick") == 0 then
+		return nil
+	end
+
+	local result = vim.system({ "magick", "identify", "-format", "%w %h", path .. "[0]" }):wait()
+	local width, height = (result.stdout or ""):match("^(%d+) (%d+)")
+	return tonumber(width), tonumber(height)
+end
+
 -- The width and height of an image in pixels, read from its header.
 local function image_size(path)
 	local data = read_file(path, 1024 * 1024)
 	if not data or #data < 24 then
 		return nil
+	end
+
+	if data:sub(1, 4) == "RIFF" and data:sub(9, 12) == "WEBP" then
+		return webp_size(data)
+	end
+
+	if data:sub(1, 2) == "BM" and #data >= 26 then
+		local height = le(data, 23, 4)
+		return le(data, 19, 4), height >= 2 ^ 31 and 2 ^ 32 - height or height
 	end
 
 	if data:sub(1, 8) == "\137PNG\r\n\26\n" then
@@ -106,7 +149,11 @@ local function image_size(path)
 	end
 
 	local box_width, box_height = data:match('viewBox="%s*[%d.%-]+[%s,]+[%d.%-]+[%s,]+([%d.]+)[%s,]+([%d.]+)')
-	return tonumber(box_width), tonumber(box_height)
+	if box_width and box_height then
+		return tonumber(box_width), tonumber(box_height)
+	end
+
+	return identify_size(path)
 end
 
 -- The width of an image over its height, counted in cells. An image that cannot be read takes a
