@@ -484,6 +484,7 @@ local function draw_boxes(buf, old, new, textwidth)
 	local cell = Snacks.image.terminal.size()
 	local waiting = false
 	local resize = nil
+	local seen = {}
 
 	for _, box in ipairs(helpbox.find(lines)) do
 		local path = vim.fs.joinpath(dir, "assets", box.name)
@@ -533,18 +534,26 @@ local function draw_boxes(buf, old, new, textwidth)
 			max_width = box.width,
 			max_height = box.last - box.first + 1,
 		}
-		local key = path .. "#box" .. box.link
+		-- A placement is found again by its image and how many boxes of that image come before it, so
+		-- it stays the same placement when lines above it come and go.
+		seen[path] = (seen[path] or 0) + 1
+		local key = path .. "#box" .. seen[path]
 		local placement = old[key]
 		local source = scaled(path, options)
 		if source then
-			local same = placement and placement.source == source and vim.deep_equal(placement.options, options)
-			if placement and not same then
+			local same_image = placement and placement.source == source and placement.options.max_width == options.max_width and placement.options.max_height == options.max_height
+			if placement and not same_image then
 				close(buf, placement)
 				placement = nil
 			end
 			if not placement then
 				placement = Snacks.image.placement.new(buf, source, Snacks.config.merge({}, Snacks.image.config.doc, options))
 				placement.source = source
+			elseif not vim.deep_equal(placement.options, options) then
+				-- The image the terminal holds is placed again where its dots are now.
+				placement.opts = Snacks.config.merge({}, Snacks.image.config.doc, options)
+				placement._state = nil
+				placement:update()
 			end
 			placement.options = options
 			placement.link = { row = box.link }
