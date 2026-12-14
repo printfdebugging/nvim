@@ -72,11 +72,15 @@ local function find_links(buf)
 	local found = {}
 	local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local boxed = {}
+	for _, box in ipairs(require("config.core.helpbox").find(lines)) do
+		boxed[box.link] = true
+	end
 	-- Each file is looked up once in a pass, however many links name it.
 	local stats = {}
 	for row, line in ipairs(lines) do
 		local from = 1
-		while true do
+		while not boxed[row] do
 			local first, last, inner = line:find("|([^|]+)|", from)
 			if not first then
 				break
@@ -426,6 +430,88 @@ local function close(buf, placement)
 	placement:close()
 end
 
+-- Draws each image box: the image fits the block of dots under its link, and the dots and the link
+-- are hidden. A block whose size does not match the image is resized, as a single image gets the
+-- blank lines it needs. Returns whether an image size is still being read.
+local function draw_boxes(buf, old, new, textwidth)
+	local helpbox = require("config.core.helpbox")
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
+	local cell = Snacks.image.terminal.size()
+	local waiting = false
+	local resize = nil
+
+	for _, box in ipairs(helpbox.find(lines)) do
+		local path = vim.fs.joinpath(dir, "assets", box.name)
+		local ratio = vim.uv.fs_stat(path) and aspect(path)
+		if ratio == nil then
+			waiting = vim.uv.fs_stat(path) ~= nil or waiting
+			goto next_box
+		end
+
+		local width, height = helpbox.size(box, ratio, { width = cell.cell_width, height = cell.cell_height }, textwidth)
+		if not resize and (width ~= box.width or height ~= box.last - box.first + 1) then
+			resize = { box = box, width = width, height = height }
+		end
+
+		local column = box.side == "left" and 0 or math.max(0, textwidth - box.width)
+		vim.api.nvim_buf_set_extmark(buf, namespace, box.link - 1, box.link_first, { end_col = box.link_last, conceal = "" })
+		for row = box.first, box.last do
+			vim.api.nvim_buf_set_extmark(buf, namespace, row - 1, column, {
+				virt_text = { { string.rep(" ", box.width) } },
+				virt_text_pos = "overlay",
+			})
+		end
+
+		local options = {
+			pos = { box.link, box.link_first },
+			range = { box.link, box.link_first, box.link, box.link_last },
+			inline = true,
+			conceal = false,
+			keep_lines = true,
+			at = { box.first, column, box.last },
+			max_width = box.width,
+			max_height = box.last - box.first + 1,
+		}
+		local key = path .. "#box" .. box.link
+		local placement = old[key]
+		local source = scaled(path, options)
+		if source then
+			local same = placement and placement.source == source and vim.deep_equal(placement.options, options)
+			if placement and not same then
+				close(buf, placement)
+				placement = nil
+			end
+			if not placement then
+				placement = Snacks.image.placement.new(buf, source, Snacks.config.merge({}, Snacks.image.config.doc, options))
+				placement.source = source
+			end
+			placement.options = options
+			placement.link = { row = box.link }
+			placement.gallery = true
+			new[key] = placement
+			old[key] = nil
+		else
+			waiting = true
+			if placement then
+				new[key] = placement
+				old[key] = nil
+			end
+		end
+
+		::next_box::
+	end
+
+	if resize then
+		vim.schedule(function()
+			if vim.api.nvim_buf_is_valid(buf) then
+				helpbox.resize(buf, resize.box, resize.width, resize.height)
+			end
+		end)
+	end
+	return waiting
+end
+
 -- A placement is kept from one pass to the next for as long as its image stays in the file, and is
 -- only moved when its link moves, so editing the text around an image leaves it on screen.
 function render(buf)
@@ -569,6 +655,8 @@ function render(buf)
 
 		::next_group::
 	end
+
+	waiting = draw_boxes(buf, old, new, textwidth) or waiting
 
 	for _, placement in pairs(old) do
 		close(buf, placement)

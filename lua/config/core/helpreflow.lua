@@ -103,8 +103,14 @@ function M.reflow(buf)
 		return
 	end
 
+	-- The text beside an image box wraps in the room the box leaves, and the box's rows stay out of
+	-- the prose below.
+	local helpbox = require("config.core.helpbox")
+	helpbox.reflow(buf)
+
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 	local contents = require("config.core.helptoc").contents_region(lines) or { first = 0, last = -1 }
+	local box_rows = helpbox.rows(lines)
 
 	-- A literal block opens after a line ending in > and closes at a line starting with < or at
 	-- any text against the left edge.
@@ -116,7 +122,7 @@ function M.reflow(buf)
 			literal = false
 		end
 		if not literal then
-			prose[row] = (row < contents.first or row > contents.last) and is_prose(line)
+			prose[row] = (row < contents.first or row > contents.last) and not box_rows[row] and is_prose(line)
 			-- Only the end of the line can hold the >, so the search starts close to it.
 			opens[row] = line:find("^>%w*$") ~= nil or line:find("%s>%w*$", math.max(1, #line - 20)) ~= nil
 			literal = opens[row]
@@ -186,5 +192,7 @@ function M.reflow(buf)
 		vim.api.nvim_buf_set_lines(buf, change.first - 1, change.last, false, change.lines)
 	end
 end
+
+M.words = words
 
 return M

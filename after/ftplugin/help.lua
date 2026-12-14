@@ -16,4 +16,51 @@ for key, value in pairs(options) do
 	vim.opt_local[key] = value
 end
 
+-- Text beside an image box stays wrapped in the room the box leaves while it is typed, and a click
+-- on an image opens its file in a split. Each key falls back to its usual action elsewhere.
+local helpbox = require("config.core.helpbox")
+local buf = vim.api.nvim_get_current_buf()
+vim.bo[buf].formatexpr = "v:lua.require'config.core.helpbox'.formatexpr()"
+
+vim.api.nvim_create_autocmd("TextChangedI", {
+	buffer = buf,
+	group = vim.api.nvim_create_augroup("HelpBox" .. buf, { clear = true }),
+	callback = function(args)
+		helpbox.on_text_changed(args.buf)
+	end,
+})
+
+local function box_key(mode, lhs, handler)
+	local fallback = vim.keycode(lhs)
+	vim.keymap.set(mode, lhs, function()
+		if not handler() then
+			vim.api.nvim_feedkeys(fallback, "n", false)
+		end
+	end, { buffer = buf })
+end
+
+box_key("i", "<CR>", helpbox.enter)
+box_key("n", "o", helpbox.open_below)
+
+-- nvim-autopairs maps Backspace in each buffer after this file runs, so the box's Backspace is
+-- mapped on InsertEnter instead, and hands every other Backspace to the mapping it replaced.
+vim.api.nvim_create_autocmd("InsertEnter", {
+	buffer = buf,
+	group = "HelpBox" .. buf,
+	callback = function()
+		local previous = vim.fn.maparg("<BS>", "i", false, true)
+		if previous.desc == "help box backspace" then
+			return
+		end
+		vim.keymap.set("i", "<BS>", function()
+			if helpbox.backspace() then
+				return
+			end
+			local keys = previous.callback and previous.expr == 1 and previous.callback() or vim.keycode("<BS>")
+			vim.api.nvim_feedkeys(keys, "n", false)
+		end, { buffer = buf, desc = "help box backspace" })
+	end,
+})
+box_key("n", "<LeftMouse>", helpbox.click)
+
 vim.cmd("wincmd L")

@@ -1,0 +1,598 @@
+-- An image box in a help file: an image link alone on its line, and under it a block of dots that
+-- marks where the image stands. Dots at the start of the lines put the image on the left and the
+-- text on its right, dots at the end of the lines the other way round:
+--
+--    |court.png cellw=26|
+--    ..........................   A court is 13.4 by 6.1 metres, which is
+--    ..........................   close to the shape of a terminal window.
+--
+-- helpimages sizes the block to the image and draws the image over it. This module keeps the text
+-- beside the block wrapped while it is typed, and on a reflow.
+
+local M = {}
+
+local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true, avif = true, svg = true }
+
+-- The spaces between the dots and the text beside them.
+M.GAP = "   "
+
+local function width_of(text)
+	return text:find("[\128-\255]") and vim.api.nvim_strwidth(text) or #text
+end
+
+-- The side and the number of dots of a line of a box, or nil for any other line.
+local function dots_of(line)
+	local left = line:match("^(%.%.+)")
+	if left and not line:sub(#left + 1, #left + 1):match("%.") then
+		return "left", #left
+	end
+	local right = line:match("(%.%.+)%s*$")
+	if right then
+		return "right", #right
+	end
+end
+
+-- The text of a line of a box, without its dots and the gap beside them.
+function M.text_of(box, line)
+	if box.side == "left" then
+		return vim.trim(line:sub(box.width + 1))
+	end
+	local last = line:find("%.%.+%s*$")
+	return vim.trim(line:sub(1, (last or #line + 1) - 1))
+end
+
+-- The line of a box that holds the given text, with the dots of the right side ending at the margin.
+function M.line_of(box, text, textwidth)
+	local dots = string.rep(".", box.width)
+	if box.side == "left" then
+		return text == "" and dots or (dots .. M.GAP .. text)
+	end
+	local column = math.max(0, textwidth - box.width)
+	return text .. string.rep(" ", math.max(#M.GAP, column - width_of(text))) .. dots
+end
+
+-- The columns of text beside a box.
+function M.room(box, textwidth)
+	return math.max(10, textwidth - box.width - #M.GAP)
+end
+
+-- The boxes of a buffer's lines. Rows are 1-based: link is the row of the image link, and first and
+-- last are the rows of the dots. Each box carries the link's name and its size fields.
+function M.find(lines)
+	local boxes = {}
+	for row, line in ipairs(lines) do
+		local first, last, inner = line:find("|([^|]+)|")
+		local alone = first and (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$")
+		local name = alone and inner:match("^(%S+)")
+		local extension = name and name:match("%.(%w+)$")
+		local side, width
+		if lines[row + 1] then
+			side, width = dots_of(lines[row + 1])
+		end
+		if extension and formats[extension:lower()] and side then
+			local stop = row + 1
+			while lines[stop + 1] do
+				local next_side, next_width = dots_of(lines[stop + 1])
+				if next_side ~= side or next_width ~= width then
+					break
+				end
+				stop = stop + 1
+			end
+			table.insert(boxes, {
+				link = row,
+				first = row + 1,
+				last = stop,
+				side = side,
+				width = width,
+				name = name,
+				link_first = first - 1,
+				link_last = last,
+				pixel_width = tonumber(inner:match("%swidth=(%d+)")),
+				pixel_height = tonumber(inner:match("%sheight=(%d+)")),
+				cell_width = tonumber(inner:match("cellw=(%d+)")),
+				cell_height = tonumber(inner:match("cellh=(%d+)")),
+			})
+		end
+	end
+
+	return boxes
+end
+
+-- The box whose dots are on the given row, if any.
+function M.at(lines, row)
+	for _, box in ipairs(M.find(lines)) do
+		if row >= box.first and row <= box.last then
+			return box
+		end
+	end
+end
+
+-- The size of a box in cells for an image of the given aspect, the width of its cells over their
+-- height. cellw and cellh win over width and height, which are pixels; both keep the aspect.
+function M.size(box, aspect, cell, textwidth)
+	local most = textwidth - #M.GAP - 10
+	local width = box.cell_width or (box.pixel_width and math.ceil(box.pixel_width / cell.width))
+	local height = box.cell_height or (box.pixel_height and math.ceil(box.pixel_height / cell.height))
+	if not width and not height then
+		width = math.floor((textwidth - #M.GAP) / 2)
+	end
+
+	local w, h
+	if width and height then
+		w, h = width, width / aspect
+		if h > height then
+			h, w = height, height * aspect
+		end
+	elseif width then
+		w, h = width, width / aspect
+	else
+		h, w = height, height * aspect
+	end
+
+	w = math.min(math.max(2, math.floor(w + 0.5)), most)
+	return w, math.max(1, math.floor(h + 0.5))
+end
+
+-- The lines under a box that carry on its last paragraph: text against the left edge, up to a blank
+-- line or a line that is something other than prose.
+local function continuation(lines, box)
+	local rows = {}
+	local last_text = M.text_of(box, lines[box.last])
+	if last_text == "" then
+		return rows
+	end
+
+	local row = box.last + 1
+	while lines[row] and lines[row]:match("^%S") and not lines[row]:match("^vim:") and not lines[row]:match("^%-%-%-") and not lines[row]:find("~%s*$") and not dots_of(lines[row]) do
+		table.insert(rows, row)
+		row = row + 1
+	end
+	return rows
+end
+
+-- Lays the text of a box out again: the texts of its rows, then the lines that carry on under it.
+-- Paragraphs are runs of rows with text. Each wraps in the room beside the box while there are
+-- rows of the box left, and under the box at the full width. A row of the box without text, in
+-- front of the text or between paragraphs, stays one.
+--
+-- The cursor, { row, col } as nvim_win_get_cursor gives it, is followed by the count of letters in
+-- front of it, so it lands after the same letter in the new lines. With split, a new paragraph
+-- starts at the cursor, as Enter does. With row_end, the cursor was at the end of a row, so an
+-- empty paragraph opens there and the rest of the text stays as it was, as Enter at the end of a
+-- line opens an empty line.
+local function layout(box, texts, carried, textwidth, height, cursor_count, split, row_end)
+	local words = require("config.core.helpreflow").words
+	local room = M.room(box, textwidth)
+
+	local paragraphs = {}
+	local leading = 0
+	local current = nil
+	for _, text in ipairs(texts) do
+		if text == "" then
+			if not current and #paragraphs == 0 then
+				leading = leading + 1
+			end
+			current = nil
+		else
+			if not current then
+				current = {}
+				table.insert(paragraphs, current)
+			end
+			vim.list_extend(current, words(text))
+		end
+	end
+	if #carried > 0 then
+		if not current then
+			current = {}
+			table.insert(paragraphs, current)
+		end
+		vim.list_extend(current, words(table.concat(carried, " ")))
+	end
+
+	-- A split breaks the paragraph that holds the cursor in two, at the cursor's letter.
+	local split_index
+	if split then
+		local seen = 0
+		for index, paragraph in ipairs(paragraphs) do
+			local letters = #table.concat(paragraph):gsub("%s", "")
+			if split <= seen + letters then
+				local before, after, count = {}, {}, seen
+				for _, word in ipairs(paragraph) do
+					local size = #word:gsub("%s", "")
+					if count + size <= split then
+						table.insert(before, word)
+					elseif count >= split then
+						table.insert(after, word)
+					else
+						table.insert(before, word:sub(1, split - count))
+						table.insert(after, word:sub(split - count + 1))
+					end
+					count = count + size
+				end
+				paragraphs[index] = before
+				if row_end and #after > 0 then
+					table.insert(paragraphs, index + 1, after)
+					table.insert(paragraphs, index + 1, { "" })
+				else
+					table.insert(paragraphs, index + 1, #after > 0 and after or { "" })
+				end
+				split_index = index + 1
+				break
+			end
+			seen = seen + letters
+		end
+		if not split_index then
+			table.insert(paragraphs, { "" })
+			split_index = #paragraphs
+		end
+	end
+
+	-- The row each paragraph starts on: in the box as { "box", n }, under it as { "under", n }.
+	local rows, under, starts = {}, {}, {}
+	local function emit(text)
+		if #rows < height then
+			table.insert(rows, text)
+		else
+			table.insert(under, text)
+		end
+	end
+
+	for _ = 1, math.min(leading, height - 1) do
+		emit("")
+	end
+	for index, paragraph in ipairs(paragraphs) do
+		if index > 1 then
+			emit("")
+		end
+		starts[index] = #rows < height and { "box", #rows + 1 } or { "under", #under + 1 }
+		local line = ""
+		for _, word in ipairs(paragraph) do
+			local limit = #rows < height and room or textwidth
+			if line == "" then
+				line = word
+			elseif width_of(line) + 1 + width_of(word) <= limit then
+				line = line .. " " .. word
+			else
+				emit(line)
+				line = word
+			end
+		end
+		emit(line)
+	end
+	while #rows < height do
+		table.insert(rows, "")
+	end
+
+	local new_lines = {}
+	for _, text in ipairs(rows) do
+		table.insert(new_lines, M.line_of(box, text, textwidth))
+	end
+	vim.list_extend(new_lines, under)
+
+	-- The cursor goes after the same letter in the new text. A split places it itself.
+	local cursor
+	if cursor_count and not split then
+		local seen = 0
+		local function find(texts_list, first_row, start_of)
+			for offset, text in ipairs(texts_list) do
+				local start = start_of(text)
+				if cursor_count == 0 and seen == 0 then
+					return { first_row + offset - 1, start }
+				end
+				for at = 1, #text do
+					if text:sub(at, at):match("%S") then
+						seen = seen + 1
+						if seen == cursor_count then
+							return { first_row + offset - 1, start + at }
+						end
+					end
+				end
+			end
+		end
+
+		local box_start = function(text)
+			return box.side == "left" and (text == "" and box.width or box.width + #M.GAP) or 0
+		end
+		cursor = find(rows, box.first, box_start) or find(under, box.first + #rows, function()
+			return 0
+		end)
+	end
+
+	return new_lines, cursor, split_index and starts[split_index]
+end
+
+-- The count of letters, spaces left out, in the box's text in front of the cursor, and whether
+-- the cursor follows a space.
+local function letters_before(box, lines, carried_rows, cursor)
+	local count = 0
+	local function letters(text)
+		return #text:gsub("%s", "")
+	end
+
+	for row = box.first, box.last do
+		if row == cursor[1] then
+			local line = lines[row]
+			local before = box.side == "left" and line:sub(box.width + 1, cursor[2]) or line:sub(1, cursor[2]):gsub("%.%.+%s*$", "")
+			return count + letters(before), before:match("%s$") ~= nil
+		end
+		count = count + letters(M.text_of(box, lines[row]))
+	end
+	for _, row in ipairs(carried_rows) do
+		local before = lines[row]:sub(1, cursor[2])
+		if row == cursor[1] then
+			return count + letters(before), before:match("%s$") ~= nil
+		end
+		count = count + letters(lines[row])
+	end
+end
+
+-- Lays out the box on the cursor's row again, in the current window, keeping the cursor on its
+-- letter. With split, a new paragraph starts at the cursor. Returns true when it did anything.
+function M.relayout(buf, row, options)
+	options = options or {}
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local box = M.at(lines, row)
+	if not box then
+		return false
+	end
+
+	local textwidth = vim.bo[buf].textwidth > 0 and vim.bo[buf].textwidth or 78
+	local carried_rows = continuation(lines, box)
+	local texts, carried = {}, {}
+	for r = box.first, box.last do
+		table.insert(texts, M.text_of(box, lines[r]))
+	end
+	for _, r in ipairs(carried_rows) do
+		table.insert(carried, lines[r])
+	end
+
+	local cursor = options.cursor
+	local count, after_space
+	if cursor then
+		count, after_space = letters_before(box, lines, carried_rows, cursor)
+	end
+
+	local height = box.last - box.first + 1
+	local laid_box = box
+	local row_end = false
+	if options.split and cursor then
+		local line = lines[cursor[1]]
+		local text_end = box.side == "left" and #line or ((line:find("%s*%.%.+%s*$") or #line + 1) - 1)
+		row_end = cursor[2] >= text_end
+	end
+	local new_lines, new_cursor, start = layout(laid_box, texts, carried, textwidth, height, count, options.split and count, row_end)
+
+	local old_last = box.last + #carried_rows
+	local old = vim.list_slice(lines, box.first, old_last)
+
+	-- After a split the cursor starts the new paragraph. A row of the box without text gets the
+	-- gap after its dots, so there is room to type.
+	if options.split and start then
+		local index = start[1] == "box" and start[2] or (height + start[2])
+		local row = box.first + index - 1
+		if start[1] == "box" and laid_box.side == "left" then
+			if M.text_of(laid_box, new_lines[index]) == "" then
+				new_lines[index] = string.rep(".", laid_box.width) .. M.GAP
+			end
+			new_cursor = { row, laid_box.width + #M.GAP }
+		else
+			new_cursor = { row, 0 }
+		end
+	end
+
+	-- A space typed after a word at the end of a row would vanish in the wrap, so it is kept.
+	if new_cursor and after_space and not options.split then
+		local line = new_lines[new_cursor[1] - box.first + 1]
+		if line and line:sub(new_cursor[2] + 1, new_cursor[2] + 1) ~= " " then
+			if laid_box.side == "left" or new_cursor[1] > laid_box.last then
+				new_lines[new_cursor[1] - box.first + 1] = line:sub(1, new_cursor[2]) .. " " .. line:sub(new_cursor[2] + 1)
+			end
+		end
+		new_cursor = { new_cursor[1], new_cursor[2] + 1 }
+	end
+
+	if not vim.deep_equal(old, new_lines) then
+		vim.api.nvim_buf_set_lines(buf, box.first - 1, old_last, false, new_lines)
+	end
+	if new_cursor then
+		local line = vim.api.nvim_buf_get_lines(buf, new_cursor[1] - 1, new_cursor[1], false)[1] or ""
+		pcall(vim.api.nvim_win_set_cursor, 0, { new_cursor[1], math.min(new_cursor[2], #line) })
+	end
+	return true
+end
+
+-- Gives a box a new size: the block gets the new width and height, and the text beside it wraps to
+-- the new room, carrying on under the box when it no longer fits.
+function M.resize(buf, box, width, height)
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local carried_rows = continuation(lines, box)
+	local texts, carried = {}, {}
+	for r = box.first, box.last do
+		table.insert(texts, M.text_of(box, lines[r]))
+	end
+	for _, r in ipairs(carried_rows) do
+		table.insert(carried, lines[r])
+	end
+
+	local textwidth = vim.bo[buf].textwidth > 0 and vim.bo[buf].textwidth or 78
+	local laid_box = vim.tbl_extend("force", box, { width = width })
+	local new_lines = layout(laid_box, texts, carried, textwidth, height)
+	local old_last = box.last + #carried_rows
+	if not vim.deep_equal(vim.list_slice(lines, box.first, old_last), new_lines) then
+		vim.api.nvim_buf_set_lines(buf, box.first - 1, old_last, false, new_lines)
+	end
+end
+
+-- Lays out every box of a buffer again, from the bottom up so earlier rows stay where they are.
+function M.reflow(buf)
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local boxes = M.find(lines)
+	for index = #boxes, 1, -1 do
+		local box = boxes[index]
+		M.resize(buf, box, box.width, box.last - box.first + 1)
+	end
+end
+
+-- The rows a reflow of prose must leave alone: the link and the dots of every box.
+function M.rows(lines)
+	local rows = {}
+	for _, box in ipairs(M.find(lines)) do
+		for row = box.link, box.last do
+			rows[row] = true
+		end
+	end
+	return rows
+end
+
+-- Called for 'formatexpr'. Typing beside a box is wrapped by the TextChangedI handler, so the wrap
+-- nvim does at 'textwidth' is turned off there, and left to nvim everywhere else.
+function M.formatexpr()
+	local mode = vim.fn.mode()
+	if mode ~= "i" and mode ~= "R" then
+		return 1
+	end
+
+	local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+	return M.at(lines, vim.v.lnum) and 0 or 1
+end
+
+-- After a change in Insert mode on a row of a box, the text is wrapped again when it no longer
+-- fits beside the box, or when the dots of the right side moved.
+function M.on_text_changed(buf)
+	local cursor = vim.api.nvim_win_get_cursor(0)
+	local line = vim.api.nvim_buf_get_lines(buf, cursor[1] - 1, cursor[1], false)[1] or ""
+	if not line:find("%.%.") then
+		return
+	end
+
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local box = M.at(lines, cursor[1])
+	if not box then
+		return
+	end
+
+	local textwidth = vim.bo[buf].textwidth > 0 and vim.bo[buf].textwidth or 78
+	local too_long = width_of(M.text_of(box, line)) > M.room(box, textwidth)
+	local moved = box.side == "right" and line:find("%.%.+%s*$") - 1 ~= textwidth - box.width
+	if too_long or moved then
+		M.relayout(buf, cursor[1], { cursor = cursor })
+	end
+end
+
+-- Enter on a row of a box starts a new paragraph beside it. Elsewhere it is plain Enter.
+function M.enter()
+	local buf = vim.api.nvim_get_current_buf()
+	local cursor = vim.api.nvim_win_get_cursor(0)
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	if not M.at(lines, cursor[1]) then
+		return false
+	end
+
+	M.relayout(buf, cursor[1], { cursor = cursor, split = true })
+	return true
+end
+
+-- o on a row of a box starts a new paragraph beside it, after the text of the row, in Insert mode.
+function M.open_below()
+	local buf = vim.api.nvim_get_current_buf()
+	local cursor = vim.api.nvim_win_get_cursor(0)
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local box = M.at(lines, cursor[1])
+	if not box then
+		return false
+	end
+
+	local line = lines[cursor[1]]
+	local text_end = box.side == "left" and #line or ((line:find("%s*%.%.+%s*$") or 1) - 1)
+	M.relayout(buf, cursor[1], { cursor = { cursor[1], text_end }, split = true })
+
+	-- The new row of the left side ends in the gap after the dots, and the right side starts at
+	-- column zero, so each side starts typing where its text goes.
+	local row = vim.api.nvim_win_get_cursor(0)[1]
+	local new_line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ""
+	if box.side == "right" and new_line:find("%.%.+%s*$") then
+		vim.api.nvim_win_set_cursor(0, { row, 0 })
+		vim.cmd("startinsert")
+	else
+		vim.cmd("startinsert!")
+	end
+	return true
+end
+
+-- Backspace at the start of the text beside a box joins it to the row above instead of eating
+-- into the dots. Elsewhere it is plain Backspace.
+function M.backspace()
+	local buf = vim.api.nvim_get_current_buf()
+	local cursor = vim.api.nvim_win_get_cursor(0)
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local box = M.at(lines, cursor[1])
+	if not box or box.side ~= "left" or cursor[2] > box.width + #M.GAP then
+		return false
+	end
+	if cursor[1] == box.first then
+		return true
+	end
+
+	local above = cursor[1] - 1
+	local above_text = M.text_of(box, lines[above])
+	local text = M.text_of(box, lines[cursor[1]])
+	if above_text == "" then
+		-- The blank row between two paragraphs goes, and the two become one.
+		lines[above] = M.line_of(box, text, vim.bo[buf].textwidth)
+		lines[cursor[1]] = M.line_of(box, "", vim.bo[buf].textwidth)
+	else
+		above_text = above_text:sub(1, -2)
+		lines[above] = M.line_of(box, above_text, vim.bo[buf].textwidth)
+	end
+	vim.api.nvim_buf_set_lines(buf, box.first - 1, box.last, false, vim.list_slice(lines, box.first, box.last))
+	local column = box.width + #M.GAP + #above_text
+	vim.api.nvim_win_set_cursor(0, { above, column })
+	M.relayout(buf, above, { cursor = { above, column } })
+	return true
+end
+
+-- The image file under a cell of a help buffer, if the cell is on a box or on a drawn image.
+function M.image_at(buf, row, col)
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local dir = vim.fs.joinpath(vim.fs.dirname(vim.api.nvim_buf_get_name(buf)), "assets")
+	local box_links = {}
+	for _, box in ipairs(M.find(lines)) do
+		box_links[box.link] = true
+		local start = box.side == "left" and 0 or (lines[box.first]:find("%.%.+%s*$") or 1) - 1
+		local inside_rows = row >= box.link and row <= box.last
+		local inside_cols = row == box.link or (col >= start and col < start + box.width)
+		if inside_rows and inside_cols then
+			return vim.fs.joinpath(dir, box.name)
+		end
+	end
+
+	-- An image drawn over the blank lines under its link, as helpimages draws one: the clicked row
+	-- is the link, or a blank line with only blank lines between it and the link.
+	for link_row = row, 1, -1 do
+		local line = lines[link_row]
+		local first, last, inner = line:find("|([^|]+)|")
+		local alone = first and (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$")
+		local name = alone and not box_links[link_row] and inner:match("^(%S+)")
+		local extension = name and name:match("%.(%w+)$")
+		if extension and formats[extension:lower()] then
+			return vim.fs.joinpath(dir, name)
+		end
+		if not line:match("^%s*$") then
+			return nil
+		end
+	end
+end
+
+-- A click on an image opens its file in a split on the right. Any other click is a plain click.
+function M.click()
+	local mouse = vim.fn.getmousepos()
+	local buf = vim.api.nvim_win_get_buf(mouse.winid)
+	local path = mouse.line > 0 and vim.bo[buf].filetype == "help" and M.image_at(buf, mouse.line, mouse.column - 1)
+	if path and vim.uv.fs_stat(path) then
+		vim.cmd("rightbelow vsplit " .. vim.fn.fnameescape(path))
+		return true
+	end
+	return false
+end
+
+return M
