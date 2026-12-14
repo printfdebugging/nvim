@@ -537,9 +537,11 @@ local function draw_boxes(buf, old, new, textwidth)
 
 		-- A box takes the size and the side its link gives, as when a word in the link is edited.
 		local width, height, side = fit(box, ratio, cell, textwidth)
-		if not resize and (width ~= box.width or height ~= box.last - box.first + 1 or side ~= box.side) then
-			resize = { box = box, width = width, height = height, side = side }
+		local rows = height + helpbox.spare_rows(side)
+		if not resize and (width ~= box.width or rows ~= box.last - box.first + 1 or side ~= box.side) then
+			resize = { box = box, width = width, height = rows, side = side }
 		end
+		local image_rows = math.max(1, box.last - box.first + 1 - helpbox.spare_rows(box.side))
 
 		local column = box.column
 		if box.side == "right" then
@@ -562,9 +564,9 @@ local function draw_boxes(buf, old, new, textwidth)
 			inline = true,
 			conceal = false,
 			keep_lines = true,
-			at = { box.first, column, box.last },
+			at = { box.first, column, box.first + image_rows - 1 },
 			max_width = box.width,
-			max_height = box.last - box.first + 1,
+			max_height = image_rows,
 		}
 		-- A placement is found again by its image and how many boxes of that image come before it, so
 		-- it stays the same placement when lines above it come and go.
@@ -662,7 +664,8 @@ function render(buf)
 			elseif not convert then
 				local link = { pixel_width = first.width, pixel_height = first.height, cell_width = first.cell_width, cell_height = first.cell_height, align = first.align }
 				local width, height, side = fit(link, ratio, cell, textwidth)
-				convert = { row = first.row, blank = first.blank, width = width, height = height, side = side }
+				local rows = height + require("config.core.helpbox").spare_rows(side)
+				convert = { row = first.row, blank = first.blank, width = width, height = rows, side = side }
 			end
 			goto next_group
 		end

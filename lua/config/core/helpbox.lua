@@ -112,6 +112,12 @@ function M.room(box, textwidth)
 	return math.max(10, textwidth - box.width - #M.GAP)
 end
 
+-- The rows of hashes a box keeps empty under its image. A box with text beside it keeps one, so the
+-- text that goes on under the image stands about as far from it as the text beside it.
+function M.spare_rows(side)
+	return side == "centre" and 0 or 1
+end
+
 -- The side an image link asks for with a word after the image name: left, right or center.
 function M.asked_side(inner)
 	local sides = { left = "left", right = "right", center = "centre" }

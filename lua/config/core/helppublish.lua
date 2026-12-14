@@ -542,8 +542,9 @@ local function layout_images(groups, lines, textwidth)
 	local covered_rows = {}
 	local limits = image_limits()
 	local room = textwidth - 2 * margin
+	local helpbox = require("config.core.helpbox")
 	local boxes = {}
-	for _, box in ipairs(require("config.core.helpbox").find(lines, textwidth)) do
+	for _, box in ipairs(helpbox.find(lines, textwidth)) do
 		boxes[box.link - 1] = box
 	end
 
@@ -553,7 +554,10 @@ local function layout_images(groups, lines, textwidth)
 		if box then
 			-- Hashes on the right stand at the margin, where helpimages draws the image.
 			local col = box.side == "right" and math.max(0, textwidth - box.width) or box.column
-			table.insert(placements, { link = first, row = box.first - 1, col = col, width = box.width, height = box.last - box.first + 1, hashes = box.side })
+			-- The image fills the rows of the box but the spare ones under it.
+			local rows = box.last - box.first + 1
+			local height = math.max(1, rows - helpbox.spare_rows(box.side))
+			table.insert(placements, { link = first, row = box.first - 1, col = col, width = box.width, height = height, rows = rows, hashes = box.side })
 		elseif #group == 1 and first.alone then
 			local a = aspect(first.path)
 			local max_width = math.min(first.width and math.ceil(first.width / cell.width) or limits.width, limits.width, room)
@@ -969,7 +973,7 @@ local function render(note, tags, palette, out, config)
 		end
 	end
 	for _, p in ipairs(placements) do
-		for row = p.row + 1, p.row + (p.hashes and p.height or 0) do
+		for row = p.row + 1, p.row + (p.hashes and p.rows or 0) do
 			local cells = rows[row] or {}
 			local from, to = p.col + 1, p.col + p.width
 			if p.hashes == "right" then
