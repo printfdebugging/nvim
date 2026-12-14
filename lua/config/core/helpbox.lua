@@ -31,6 +31,34 @@ local function textwidth_of(textwidth)
 	return vim.bo.textwidth > 0 and vim.bo.textwidth or 78
 end
 
+-- Writes new lines over the lines from first to last, counted from one, and changes only the end of
+-- each line that differs. The start of a line that stays the same keeps its extmarks, as the cells
+-- an image is drawn with, which a new whole line would move off its row.
+local function write_lines(buf, first, last, new_lines)
+	local old = vim.api.nvim_buf_get_lines(buf, first - 1, last, false)
+	local common = math.min(#old, #new_lines)
+	for index = 1, common do
+		local before, after = old[index], new_lines[index]
+		if before ~= after then
+			local same = 0
+			while same < #before and same < #after and before:byte(same + 1) == after:byte(same + 1) do
+				same = same + 1
+			end
+			-- The change starts on the first byte of a character.
+			while same > 0 and (before:byte(same + 1) or 0) >= 0x80 and (before:byte(same + 1) or 0) < 0xC0 do
+				same = same - 1
+			end
+			local row = first + index - 2
+			vim.api.nvim_buf_set_text(buf, row, same, row, #before, { after:sub(same + 1) })
+		end
+	end
+	if #new_lines > common then
+		vim.api.nvim_buf_set_lines(buf, first - 1 + common, first - 1 + common, false, vim.list_slice(new_lines, common + 1))
+	elseif #old > common then
+		vim.api.nvim_buf_set_lines(buf, first - 1 + common, last, false, {})
+	end
+end
+
 -- The side, the number of hashes and the column they start at of a line of a box, or nil for any
 -- other line. Hashes after spaces alone are on the right when they end at the margin, and in the
 -- middle otherwise.
@@ -449,7 +477,7 @@ function M.relayout(buf, row, options)
 	end
 
 	if not vim.deep_equal(old, new_lines) then
-		vim.api.nvim_buf_set_lines(buf, box.first - 1, old_last, false, new_lines)
+		write_lines(buf, box.first, old_last, new_lines)
 	end
 	if new_cursor then
 		local line = vim.api.nvim_buf_get_lines(buf, new_cursor[1] - 1, new_cursor[1], false)[1] or ""
@@ -478,7 +506,7 @@ function M.resize(buf, box, width, height, side)
 	if not vim.deep_equal(vim.list_slice(lines, box.first, old_last), new_lines) then
 		-- The new size is one change to undo with the edit of the link that asked for it.
 		pcall(vim.cmd.undojoin)
-		vim.api.nvim_buf_set_lines(buf, box.first - 1, old_last, false, new_lines)
+		write_lines(buf, box.first, old_last, new_lines)
 	end
 	remember(buf, box.link, width, height, laid_box.side)
 end
@@ -612,7 +640,7 @@ local function repair(buf, lines, link, last, record, textwidth)
 	end
 
 	pcall(vim.cmd.undojoin)
-	vim.api.nvim_buf_set_lines(buf, link, last + #carried_rows, false, new_lines)
+	write_lines(buf, link + 1, last + #carried_rows, new_lines)
 	remember(buf, link, record.width, record.height, record.side)
 end
 
@@ -679,7 +707,7 @@ function M.convert_dots(buf)
 					break
 				end
 				if new and new ~= line then
-					vim.api.nvim_buf_set_lines(buf, at - 1, at, false, { new })
+					write_lines(buf, at, at, { new })
 				end
 				at = at + 1
 			end
@@ -801,7 +829,7 @@ function M.keep_cursor_off_hashes()
 				-- A row written before rows kept their gap gets it, so the cursor has a place there.
 				line = M.line_of(box, M.text_of(box, line), textwidth)
 				pcall(vim.cmd.undojoin)
-				vim.api.nvim_buf_set_lines(buf, cursor[1] - 1, cursor[1], false, { line })
+				write_lines(buf, cursor[1], cursor[1], { line })
 			end
 			if box.side == "left" then
 				local start = box.width + #M.GAP
@@ -1005,7 +1033,7 @@ function M.backspace()
 		above_text = above_text:sub(1, -2)
 		lines[above] = M.line_of(box, above_text, vim.bo[buf].textwidth)
 	end
-	vim.api.nvim_buf_set_lines(buf, box.first - 1, box.last, false, vim.list_slice(lines, box.first, box.last))
+	write_lines(buf, box.first, box.last, vim.list_slice(lines, box.first, box.last))
 	local column = box.width + #M.GAP + #above_text
 	vim.api.nvim_win_set_cursor(0, { above, column })
 	M.relayout(buf, above, { cursor = { above, column } })
