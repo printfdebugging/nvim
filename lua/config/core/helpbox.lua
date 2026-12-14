@@ -14,6 +14,9 @@ local M = {}
 
 local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true, avif = true, svg = true }
 
+-- Records a box's size and side, below with the other box records.
+local remember
+
 -- The spaces between the dots and the text beside them.
 M.GAP = "   "
 
@@ -180,19 +183,21 @@ end
 
 -- The lines under a box that carry on its last paragraph: text against the left edge, up to a blank
 -- line or a line that is something other than prose.
-local function continuation(lines, box)
+local function prose_under(lines, last)
 	local rows = {}
-	local last_text = M.text_of(box, lines[box.last])
-	if last_text == "" then
-		return rows
-	end
-
-	local row = box.last + 1
+	local row = last + 1
 	while lines[row] and lines[row]:match("^%S") and not lines[row]:match("^vim:") and not lines[row]:match("^%-%-%-") and not lines[row]:find("~%s*$") and not dots_of(lines[row]) do
 		table.insert(rows, row)
 		row = row + 1
 	end
 	return rows
+end
+
+local function continuation(lines, box)
+	if M.text_of(box, lines[box.last]) == "" then
+		return {}
+	end
+	return prose_under(lines, box.last)
 end
 
 -- Lays the text of a box out again: the texts of its rows, then the lines that carry on under it.
@@ -464,8 +469,11 @@ function M.resize(buf, box, width, height, side)
 	local new_lines = layout(laid_box, texts, carried, textwidth, height)
 	local old_last = box.last + #carried_rows
 	if not vim.deep_equal(vim.list_slice(lines, box.first, old_last), new_lines) then
+		-- The new size is one change to undo with the edit of the link that asked for it.
+		pcall(vim.cmd.undojoin)
 		vim.api.nvim_buf_set_lines(buf, box.first - 1, old_last, false, new_lines)
 	end
+	remember(buf, box.link, width, height, laid_box.side)
 end
 
 -- Turns the blank lines under the image link on row link into a block of dots of the given size and
@@ -479,6 +487,7 @@ function M.convert(buf, link, blank, width, height, side)
 	end
 	table.insert(block, "")
 	vim.api.nvim_buf_set_lines(buf, link, link + blank, false, block)
+	remember(buf, link, width, height, side)
 end
 
 -- Lays out every box of a buffer again, from the bottom up so earlier rows stay where they are.
@@ -505,6 +514,194 @@ function M.rows(lines)
 		end
 	end
 	return rows
+end
+
+-- After an undo the buffer is left as it is, so the undone change can still be redone.
+function M.after_undo(buf)
+	local tree = vim.fn.undotree(buf)
+	return tree.seq_cur ~= tree.seq_last
+end
+
+-- Each box has a mark from the start of its link line to the start of the line under its dots, so
+-- the mark covers every line that was put between them, and the size and side the box keeps:
+-- { width, height, side }, by buffer and mark.
+local box_namespace = vim.api.nvim_create_namespace("help_boxes")
+local records = {}
+
+-- The text of a line of a box without the dots and the gap beside them, on whichever side they are.
+local function without_dots(line)
+	if line:match("^%.%.") then
+		return vim.trim((line:gsub("^%.+", "")))
+	end
+	local before = line:match("^(.-%S)%s%s%s+%.%.+%s*$")
+	if before then
+		return vim.trim(before)
+	end
+	if line:find("%.%.") and line:match("^[%s%.]+$") then
+		return ""
+	end
+	return vim.trim(line)
+end
+
+local function is_image_link(line)
+	local first, last, inner = (line or ""):find("|([^|]+)|")
+	local alone = first and (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$")
+	local extension = alone and inner:match("^%S+%.(%w+)")
+	return extension ~= nil and formats[extension:lower()] ~= nil
+end
+
+-- Records the size and side of the box whose link is on the given row, and marks its lines.
+function remember(buf, link, width, height, side)
+	buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
+	records[buf] = records[buf] or {}
+	local found = vim.api.nvim_buf_get_extmarks(buf, box_namespace, { link - 1, 0 }, { link - 1, 0 }, {})
+	local id = vim.api.nvim_buf_set_extmark(buf, box_namespace, link - 1, 0, {
+		id = found[1] and found[1][1] or nil,
+		end_row = link + height,
+		end_col = 0,
+		strict = false,
+		invalidate = true,
+	})
+	records[buf][id] = { width = width, height = height, side = side }
+end
+
+-- Lays the lines from the row under a link to the row last out as the box its record describes.
+-- The text on them stays, beside the box or under it, and so does the paragraph carrying on under
+-- the box. The dots are written new.
+local function repair(buf, lines, link, last, record, textwidth)
+	local texts, under = {}, {}
+	for row = link + 1, last do
+		local text = without_dots(lines[row])
+		if record.side == "centre" then
+			if text ~= "" then
+				table.insert(under, text)
+			end
+		else
+			table.insert(texts, text)
+		end
+	end
+
+	local box = { side = record.side, width = record.width }
+	local carried_rows = {}
+	local new_lines
+	if record.side == "centre" then
+		new_lines = {}
+		for _ = 1, record.height do
+			table.insert(new_lines, M.line_of(box, "", textwidth))
+		end
+		vim.list_extend(new_lines, under)
+	else
+		-- Rows of the box past its height are text that carries on under it.
+		while #texts > record.height and texts[#texts] == "" do
+			table.remove(texts)
+		end
+		if texts[#texts] and texts[#texts] ~= "" then
+			carried_rows = prose_under(lines, last)
+		end
+		for _, row in ipairs(carried_rows) do
+			table.insert(under, lines[row])
+		end
+		new_lines = layout(box, texts, under, textwidth, record.height)
+	end
+
+	pcall(vim.cmd.undojoin)
+	vim.api.nvim_buf_set_lines(buf, link, last + #carried_rows, false, new_lines)
+	remember(buf, link, record.width, record.height, record.side)
+end
+
+-- Takes the dots off the lines from first to last, once their image link is gone. A line of dots
+-- alone goes, and a line with text keeps the text.
+local function remove_dots(buf, lines, first, last)
+	local kept = {}
+	for row = first, last do
+		local line = lines[row]
+		local dots_only = line:find("%.%.") and line:match("^[%s%.]+$")
+		if not dots_only then
+			local text = without_dots(line)
+			table.insert(kept, text ~= vim.trim(line) and text or line)
+		end
+	end
+	-- A block of dots alone between two blank lines leaves one blank line, as there was one
+	-- between the text above and the image.
+	local blank = function(row)
+		return lines[row] ~= nil and lines[row]:match("^%s*$") ~= nil
+	end
+	if #kept == 0 and blank(first - 1) and blank(last + 1) then
+		last = last + 1
+	end
+	pcall(vim.cmd.undojoin)
+	vim.api.nvim_buf_set_lines(buf, first - 1, last, false, kept)
+end
+
+-- Whether a box has the size and side of its record, reaches the end of its mark, and has each of
+-- its rows written as a row of that box: its dots in their place and its text beside them.
+local function whole(box, record, lines, last, textwidth)
+	if box.width ~= record.width or box.last - box.first + 1 ~= record.height or box.side ~= record.side or box.last < last then
+		return false
+	end
+	for row = box.first, box.last do
+		if lines[row] ~= M.line_of(box, M.text_of(box, lines[row]), textwidth) then
+			return false
+		end
+	end
+	return true
+end
+
+-- Keeps every box of a buffer as it was laid out. A box that lost lines, or had lines put among its
+-- dots, is laid out again at its size, with the text it holds. A box whose link is gone loses its
+-- dots. A box seen for the first time is recorded as it stands.
+function M.check(buf)
+	buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
+	if not vim.api.nvim_buf_is_valid(buf) or not vim.bo[buf].modifiable or M.after_undo(buf) then
+		return
+	end
+
+	local textwidth = textwidth_of(vim.bo[buf].textwidth)
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local boxes = {}
+	for _, box in ipairs(M.find(lines, textwidth)) do
+		boxes[box.link] = box
+	end
+
+	records[buf] = records[buf] or {}
+	local marks = vim.api.nvim_buf_get_extmarks(buf, box_namespace, 0, -1, { details = true })
+	-- From the bottom up, so a change leaves the rows of the boxes above where they are.
+	table.sort(marks, function(a, b)
+		return a[2] > b[2]
+	end)
+	local changed = false
+	for _, mark in ipairs(marks) do
+		local id, link, details = mark[1], mark[2] + 1, mark[4]
+		local last = math.min(details.end_row or link, #lines)
+		local record = records[buf][id]
+		local box = boxes[link]
+		if not record or details.invalid then
+			vim.api.nvim_buf_del_extmark(buf, box_namespace, id)
+			records[buf][id] = nil
+		elseif box and whole(box, record, lines, last, textwidth) then
+			-- The box is whole. Its mark follows it, as lines typed under it are not its own.
+			remember(buf, link, record.width, record.height, record.side)
+		elseif box or is_image_link(lines[link]) then
+			repair(buf, lines, link, math.max(last, box and box.last or last), record, textwidth)
+			changed = true
+		else
+			if last >= link then
+				remove_dots(buf, lines, link, last)
+				changed = true
+			end
+			vim.api.nvim_buf_del_extmark(buf, box_namespace, id)
+			records[buf][id] = nil
+		end
+	end
+
+	if changed then
+		lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	end
+	for _, box in ipairs(M.find(lines, textwidth)) do
+		if #vim.api.nvim_buf_get_extmarks(buf, box_namespace, { box.link - 1, 0 }, { box.link - 1, 0 }, {}) == 0 then
+			remember(buf, box.link, box.width, box.last - box.first + 1, box.side)
+		end
+	end
 end
 
 -- The row each window's cursor was on when it last moved, so a row of dots is passed over in the

@@ -294,14 +294,8 @@ local function gallery_area(lines, blank)
 	return count
 end
 
--- After an undo the buffer is left as it is, so the undone change can still be redone.
-local function after_undo(buf)
-	local tree = vim.fn.undotree(buf)
-	return tree.seq_cur ~= tree.seq_last
-end
-
 local function add_blank_lines(buf, after, count)
-	if count <= 0 or not vim.bo[buf].modifiable or after_undo(buf) then
+	if count <= 0 or not vim.bo[buf].modifiable or require("config.core.helpbox").after_undo(buf) then
 		return
 	end
 
@@ -324,7 +318,7 @@ local function remove_area(buf, id)
 
 	local mark = vim.api.nvim_buf_get_extmark_by_id(buf, area_namespace, id, { details = true })
 	vim.api.nvim_buf_del_extmark(buf, area_namespace, id)
-	if not mark[1] or not vim.bo[buf].modifiable or after_undo(buf) then
+	if not mark[1] or not vim.bo[buf].modifiable or require("config.core.helpbox").after_undo(buf) then
 		return
 	end
 

@@ -51,6 +51,16 @@ end
 box_key("i", "<CR>", helpbox.enter)
 box_key("n", "o", helpbox.open_below)
 
+-- After every change the boxes are checked: a box that lost lines or had lines put among its dots
+-- is laid out again at its size, and the dots of an image whose link is gone go too.
+vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave" }, {
+	buffer = buf,
+	group = "HelpBox" .. buf,
+	callback = function(args)
+		helpbox.check(args.buf)
+	end,
+})
+helpbox.check(buf)
 
 -- nvim-autopairs maps Backspace in each buffer after this file runs, so the box's Backspace is
 -- mapped on InsertEnter instead, and hands every other Backspace to the mapping it replaced.
