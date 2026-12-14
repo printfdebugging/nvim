@@ -697,6 +697,17 @@ function render(buf)
 				if not vim.deep_equal(vim.list_slice(under, 1, count), wanted) then
 					hashes_for = { after = last.row, count = count, lines = wanted }
 				end
+				-- The spaces over the hashes sit under the cells snacks writes for the images, so only
+				-- the hashes an image leaves uncovered, as under an image a row shorter, are hidden.
+				for offset = 1, count do
+					if under[offset]:find("#") then
+						vim.api.nvim_buf_set_extmark(buf, namespace, last.row + offset - 1, 0, {
+							virt_text = { { string.rep(" ", #under[offset]) } },
+							virt_text_pos = "overlay",
+							priority = 1,
+						})
+					end
+				end
 			end
 		else
 			options = { single_options(group[1], textwidth) }
