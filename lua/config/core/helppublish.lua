@@ -712,7 +712,9 @@ local function head_html(config, note, title, description, up)
 	if config.icon then
 		add('<link rel="icon" href="%s">', up .. "assets/" .. url_escape(config.icon))
 	end
-
+	if config.url then
+		add('<link rel="alternate" type="application/atom+xml" title="%s" href="%s">', config.name or config.url, up .. "feed.xml")
+	end
 	if description ~= "" then
 		add('<meta name="description" content="%s">', description)
 	end
@@ -750,8 +752,11 @@ end
 
 -- The home link and the links config.show names, for the right of the status line.
 local function links_html(config, up)
-	-- The house is nf-cod-home, from the Nerd Font the site draws its text in.
+	-- The house is nf-cod-home and the feed nf-oct-rss, from the Nerd Font the site draws its text in.
 	local home = ('<a href="%sindex.html" title="home"><span class="home">&#xEB06;</span></a>'):format(up)
+	if config.url then
+		home = home .. ('<a href="%sfeed.xml" title="feed"><span class="home">&#xF428;</span></a>'):format(up)
+	end
 	local items = {}
 	for _, name in ipairs(config.show or {}) do
 		local link = (config.links or {})[name]
@@ -938,7 +943,11 @@ local function render(note, tags, palette, out, config)
 	end
 	local description = first_paragraph(lines, found)
 	local head = head_html(config, note, title, description, up)
-
+	if config.url then
+		local address = config.url:gsub("/$", "") .. "/" .. (note.rel == "" and "" or url_escape(note.rel) .. "/")
+		local changed = os.date("!%Y-%m-%dT%H:%M:%SZ", vim.uv.fs_stat(note.path).mtime.sec)
+		note.feed = { rel = note.rel, title = tag, url = address, lines = lines, headings = found.headings, description = description, changed = changed }
+	end
 	local links = links_html(config, up)
 	local page = page_template:format(view.textwidth, html_escape(title), head, up, up, up, html_escape(name), table.concat(html, "\n"), links, up, up)
 	write_file(vim.fs.joinpath(out, note.rel, "index.html"), page)
@@ -1116,6 +1125,14 @@ function M.publish(root, out, options)
 		site_tags[name] = page_href("", target.page, target.anchor)
 	end
 	write_file(vim.fs.joinpath(out, "tags.js"), "window.helpTags = " .. vim.json.encode(site_tags) .. ";\n")
+
+	if config.url then
+		local feed_notes = {}
+		for _, note in ipairs(public) do
+			table.insert(feed_notes, note.feed)
+		end
+		require("config.core.helpfeed").update(root, out, config, feed_notes)
+	end
 
 	-- Search engines find every public page from the sitemap, with the day its note last changed.
 	if config.url then
