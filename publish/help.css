@@ -6,10 +6,16 @@
   --side: 5ch;
 }
 
-/* --page-image, set from the site's config.lua, fills the window behind the text column. */
+/* --page-image, set from the site's config.lua, fills the window behind the text column. The
+   window scrolls without a scrollbar, as a terminal does, so the window keeps its width. */
 html {
   background: var(--bg) var(--page-image, none) center / cover no-repeat fixed;
   min-height: 100%;
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
 }
 
 body {
