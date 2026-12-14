@@ -213,6 +213,15 @@ local function window_marks(view)
 	local height = vim.api.nvim_win_get_height(win)
 	local has_ibl, ibl = pcall(require, "ibl")
 	local seen, marks = {}, {}
+
+	-- The page draws images itself, so the marks that draw them in the terminal stay out: the
+	-- placeholder cells snacks writes for the kitty protocol, and the marks of helpimages.
+	local image_namespaces = {}
+	for name, id in pairs(vim.api.nvim_get_namespaces()) do
+		if name:find("snacks") or name:find("image") then
+			image_namespaces[id] = true
+		end
+	end
 	for top = 1, count, height do
 		vim.api.nvim_win_call(win, function()
 			vim.fn.winrestview({ topline = top, lnum = top })
@@ -225,7 +234,7 @@ local function window_marks(view)
 		for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, { top - 1, 0 }, { last - 1, -1 }, { details = true })) do
 			local details = mark[4]
 			local key = table.concat({ details.ns_id, mark[2], mark[3], details.virt_text_win_col or "", details.virt_text_pos or "" }, ":")
-			if not seen[key] then
+			if not seen[key] and not image_namespaces[details.ns_id] then
 				seen[key] = true
 				table.insert(marks, mark)
 			end
