@@ -435,10 +435,12 @@ function M.relayout(buf, row, options)
 		end
 	end
 
-	-- A space typed after a word at the end of a row would vanish in the wrap, so it is kept.
+	-- A space typed after a word would vanish in the wrap, so it is kept. When the text goes on
+	-- after the cursor, the cursor stands between two spaces, and the next letter starts a word.
 	if new_cursor and after_space and not options.split then
 		local line = new_lines[new_cursor[1] - box.first + 1]
-		if line and line:sub(new_cursor[2] + 1, new_cursor[2] + 1) ~= " " then
+		local after = line and line:sub(new_cursor[2] + 1) or ""
+		if line and (not after:match("^ ") or after:match("^ %S")) then
 			if laid_box.side == "left" or new_cursor[1] > laid_box.last then
 				new_lines[new_cursor[1] - box.first + 1] = line:sub(1, new_cursor[2]) .. " " .. line:sub(new_cursor[2] + 1)
 			end
