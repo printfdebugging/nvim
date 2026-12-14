@@ -15,6 +15,11 @@ return {
 			return hooks.builtin.hide_first_space_indent_level(tick, bufnr, row, whitespace)
 		end)
 
+		-- The lines an image is drawn over in a help file get no guides, so none show beside it.
+		hooks.register(hooks.type.SKIP_LINE, function(_, bufnr, row, line)
+			return vim.bo[bufnr].filetype == "help" and require("config.core.helpbox").under_image(bufnr, row, line)
+		end)
+
 		require("ibl").setup({
 			indent = { char = "│" },
 			whitespace = {

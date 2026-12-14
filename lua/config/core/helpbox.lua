@@ -688,6 +688,20 @@ function M.convert_dots(buf)
 	end
 end
 
+-- Whether a line is part of the cells an image is drawn over: a line of hashes alone, a row of a
+-- box with hashes at its start or end, or an empty line between two lines of hashes in a gallery.
+-- Rows are counted from zero.
+function M.under_image(buf, row, line)
+	if line:find("##") then
+		return hashes_only(line) or line:match("^##") ~= nil or line:match("%S%s%s%s+##+%s*$") ~= nil
+	end
+	if line == "" and row > 0 then
+		local around = vim.api.nvim_buf_get_lines(buf, row - 1, row + 2, false)
+		return hashes_only(around[1]) and hashes_only(around[3])
+	end
+	return false
+end
+
 -- Whether a box has the size and side of its record, reaches the end of its mark, and has each of
 -- its rows written as a row of that box: its hashes in their place and its text beside them.
 local function whole(box, record, lines, last, textwidth)
