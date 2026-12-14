@@ -474,6 +474,20 @@ local function close(buf, placement)
 	placement:close()
 end
 
+-- Whether the cells of a placement drawn at a row still stand on the rows below it, one each. An
+-- edit that writes a whole line moves the cells on it off their row.
+local function cells_in_place(buf, placement)
+	local snacks_namespace = vim.api.nvim_get_namespaces()["snacks.image"]
+	local top = placement.opts.at and placement.opts.at[1] - 1
+	for index, id in ipairs(placement.eids or {}) do
+		local mark = vim.api.nvim_buf_get_extmark_by_id(buf, snacks_namespace, id, {})
+		if not mark[1] or (top and mark[1] ~= top + index - 1) then
+			return false
+		end
+	end
+	return true
+end
+
 -- Draws each image box: the image fits the block of hashes under its link, and the hashes and the link
 -- are hidden. A block whose size does not match the image is resized, as a single image gets the
 -- blank lines it needs. Returns whether an image size is still being read.
@@ -549,7 +563,7 @@ local function draw_boxes(buf, old, new, textwidth)
 			if not placement then
 				placement = Snacks.image.placement.new(buf, source, Snacks.config.merge({}, Snacks.image.config.doc, options))
 				placement.source = source
-			elseif not vim.deep_equal(placement.options, options) then
+			elseif not vim.deep_equal(placement.options, options) or not cells_in_place(buf, placement) then
 				-- The image the terminal holds is placed again where its hashes are now.
 				placement.opts = Snacks.config.merge({}, Snacks.image.config.doc, options)
 				placement._state = nil
