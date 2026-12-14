@@ -112,6 +112,16 @@ function M.room(box, textwidth)
 	return math.max(10, textwidth - box.width - #M.GAP)
 end
 
+-- The side an image link asks for with a word after the image name: left, right or center.
+function M.asked_side(inner)
+	local sides = { left = "left", right = "right", center = "centre" }
+	for word in inner:gmatch("%s(%S+)") do
+		if sides[word] then
+			return sides[word]
+		end
+	end
+end
+
 -- The boxes of a buffer's lines. Rows are 1-based: link is the row of the image link, and first and
 -- last are the rows of the hashes. Each box carries the link's name and its size fields.
 function M.find(lines, textwidth)
@@ -154,6 +164,7 @@ function M.find(lines, textwidth)
 				pixel_height = tonumber(inner:match("%sheight=(%d+)")),
 				cell_width = tonumber(inner:match("cellw=(%d+)")),
 				cell_height = tonumber(inner:match("cellh=(%d+)")),
+				align = M.asked_side(inner),
 			})
 		end
 	end
@@ -178,9 +189,13 @@ function M.sized(link)
 	return (link.cell_width or link.cell_height or link.pixel_width or link.pixel_height) ~= nil
 end
 
--- The side a box of the given width takes. An image with a size stands on the left, with text
--- beside it, when it leaves room for the text. Any other image stands in the middle.
+-- The side a box of the given width takes: the side its link asks for. Without one, an image with
+-- a size stands on the left, with text beside it, when it leaves room for the text. Any other image
+-- stands in the middle.
 function M.side_for(link, width, textwidth)
+	if link.align then
+		return link.align
+	end
 	if M.sized(link) and width <= textwidth - #M.GAP - 10 then
 		return "left"
 	end
@@ -501,7 +516,21 @@ function M.resize(buf, box, width, height, side)
 
 	local textwidth = vim.bo[buf].textwidth > 0 and vim.bo[buf].textwidth or 78
 	local laid_box = vim.tbl_extend("force", box, { width = width, side = side or box.side })
-	local new_lines = layout(laid_box, texts, carried, textwidth, height)
+	local new_lines
+	if laid_box.side == "centre" then
+		-- A box in the middle has no text beside it, so the text goes under it after a blank line.
+		new_lines = {}
+		for _ = 1, height do
+			table.insert(new_lines, M.line_of(laid_box, "", textwidth))
+		end
+		local under = layout(laid_box, texts, carried, textwidth, 0)
+		if #under > 0 then
+			table.insert(new_lines, "")
+			vim.list_extend(new_lines, under)
+		end
+	else
+		new_lines = layout(laid_box, texts, carried, textwidth, height)
+	end
 	local old_last = box.last + #carried_rows
 	if not vim.deep_equal(vim.list_slice(lines, box.first, old_last), new_lines) then
 		-- The new size is one change to undo with the edit of the link that asked for it.

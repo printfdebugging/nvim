@@ -111,6 +111,7 @@ local function find_links(buf)
 					cell_width = tonumber(inner:match("cellw=(%d+)")),
 					cell_height = tonumber(inner:match("cellh=(%d+)")),
 					height = tonumber(inner:match("height=(%d+)")),
+					align = require("config.core.helpbox").asked_side(inner),
 				})
 			end
 		end
@@ -488,6 +489,32 @@ local function cells_in_place(buf, placement)
 	return true
 end
 
+-- The width, height and side in cells of a single image of the given aspect. An image in the
+-- middle without a size is as wide as a plain image was, and no image in the middle is higher
+-- than one may be.
+local function fit(link, ratio, cell, textwidth)
+	local helpbox = require("config.core.helpbox")
+	local limits = Snacks.image.config.doc
+	local sizes = { width = cell.cell_width, height = cell.cell_height }
+	local function size_on(side)
+		local default_width = side == "centre" and math.min(limits.max_width, textwidth - 2 * margin) or nil
+		local width, height = helpbox.size(vim.tbl_extend("force", link, { side = side }), ratio, sizes, textwidth, default_width)
+		if side == "centre" and height > limits.max_height then
+			height = limits.max_height
+			width = math.max(2, math.floor(height * ratio + 0.5))
+		end
+		return width, height
+	end
+
+	local first_side = link.align or "centre"
+	local width, height = size_on(first_side)
+	local side = helpbox.side_for(link, width, textwidth)
+	if side ~= first_side then
+		width, height = size_on(side)
+	end
+	return width, height, side
+end
+
 -- Draws each image box: the image fits the block of hashes under its link, and the hashes and the link
 -- are hidden. A block whose size does not match the image is resized, as a single image gets the
 -- blank lines it needs. Returns whether an image size is still being read.
@@ -508,17 +535,8 @@ local function draw_boxes(buf, old, new, textwidth)
 			goto next_box
 		end
 
-		-- A centred image without a size is as wide as a plain image was, and as high as one may be.
-		local limits = Snacks.image.config.doc
-		local default_width = box.side == "centre" and math.min(limits.max_width, textwidth - 2 * margin) or nil
-		local width, height = helpbox.size(box, ratio, { width = cell.cell_width, height = cell.cell_height }, textwidth, default_width)
-		if box.side == "centre" and height > limits.max_height then
-			height = limits.max_height
-			width = math.max(2, math.floor(height * ratio + 0.5))
-		end
-		-- A box in the middle that takes a new width, as when the size in its link is edited, moves to
-		-- the left when its image has a size and leaves room beside it.
-		local side = box.side == "centre" and width ~= box.width and helpbox.side_for(box, width, textwidth) or box.side
+		-- A box takes the size and the side its link gives, as when a word in the link is edited.
+		local width, height, side = fit(box, ratio, cell, textwidth)
 		if not resize and (width ~= box.width or height ~= box.last - box.first + 1 or side ~= box.side) then
 			resize = { box = box, width = width, height = height, side = side }
 		end
@@ -642,15 +660,8 @@ function render(buf)
 			if ratio == nil then
 				waiting = true
 			elseif not convert then
-				local limits = Snacks.image.config.doc
-				local link = { side = "centre", pixel_width = first.width, pixel_height = first.height, cell_width = first.cell_width, cell_height = first.cell_height }
-				local sizes = { width = cell.cell_width, height = cell.cell_height }
-				local width, height = require("config.core.helpbox").size(link, ratio, sizes, textwidth, math.min(limits.max_width, textwidth - 2 * margin))
-				if height > limits.max_height then
-					height = limits.max_height
-					width = math.max(2, math.floor(height * ratio + 0.5))
-				end
-				local side = require("config.core.helpbox").side_for(link, width, textwidth)
+				local link = { pixel_width = first.width, pixel_height = first.height, cell_width = first.cell_width, cell_height = first.cell_height, align = first.align }
+				local width, height, side = fit(link, ratio, cell, textwidth)
 				convert = { row = first.row, blank = first.blank, width = width, height = height, side = side }
 			end
 			goto next_group
