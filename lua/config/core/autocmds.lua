@@ -133,6 +133,13 @@ vim.api.nvim_create_user_command("HelpToc", function()
 	end
 end, {})
 
+-- :Publish [root] [out] writes the help files of the site whose config.lua is above root, or above
+-- the current file, as a website, by default into its build folder. With a bang, links from public
+-- notes to private ones are published as plain text instead of stopping the publish.
+vim.api.nvim_create_user_command("Publish", function(opts)
+	require("config.core.helppublish").publish(opts.fargs[1], opts.fargs[2], { force = opts.bang })
+end, { nargs = "*", bang = true, complete = "dir" })
+
 vim.api.nvim_create_autocmd("BufWritePre", {
 	pattern = { "*.txt" },
 	group = vim.api.nvim_create_augroup("HelpReflow", { clear = true }),

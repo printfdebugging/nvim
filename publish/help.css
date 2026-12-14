@@ -1,0 +1,192 @@
+/* A cell is 1ch wide and --lh high. helppublish.lua lays images out on the terminal's cells, and
+   help.js sets --lh to --cell-ratio times the character width of the font in use. */
+:root {
+  --lh: 1.4em;
+  --page-columns: calc(var(--tw) + 10);
+  --side: 5ch;
+}
+
+/* --page-image, set from the site's config.lua, fills the window behind the text column. */
+html {
+  background: var(--bg) var(--page-image, none) center / cover no-repeat fixed;
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--fg);
+  font-family: "JetBrains Mono", "JetBrainsMono Nerd Font", "Cascadia Mono", ui-monospace, Consolas, monospace;
+  font-size: clamp(7px, calc(100vw / var(--page-columns) / 0.6), 15px);
+  line-height: var(--lh);
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+
+/* The column is a window --tw wide: a longer line scrolls the whole text sideways, as in a
+   terminal with nowrap. */
+#view {
+  box-sizing: border-box;
+  width: calc(var(--tw) * 1ch + 2 * var(--side));
+  max-width: 100vw;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: calc(2 * var(--lh)) var(--side) calc(4 * var(--lh));
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--nontext) transparent;
+  background: var(--bg);
+}
+
+#buffer {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+}
+
+.l,
+.eob {
+  height: var(--lh);
+  white-space: pre;
+}
+
+.eob {
+  color: var(--nontext);
+}
+
+/* An indent guide: a space with a line of the guide's colour running the full height of the line. */
+.guide {
+  display: inline-block;
+  width: 1ch;
+  height: var(--lh);
+  vertical-align: top;
+  background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat;
+}
+
+#buffer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+#buffer a:hover {
+  text-decoration: underline;
+}
+
+.image {
+  position: absolute;
+  object-fit: contain;
+  object-position: center top;
+}
+
+#cursor,
+.match {
+  position: absolute;
+  height: var(--lh);
+  pointer-events: none;
+  white-space: pre;
+}
+
+#cursor {
+  min-width: 1ch;
+  background: var(--cursor-bg);
+  color: var(--cursor-fg);
+}
+
+.match {
+  background: var(--search-bg);
+  color: var(--search-fg);
+}
+
+.match.current {
+  background: var(--current-bg);
+  color: var(--current-fg);
+}
+
+/* The bars stand under the text column, as wide as it; help.js matches a column wider than --tw. */
+#bars {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  width: calc(var(--tw) * 1ch + 2 * var(--side));
+  transform: translateX(-50%);
+  background: var(--bg);
+  white-space: pre;
+}
+
+#statusline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  height: var(--lh);
+  background: var(--status-bg);
+  color: var(--status-fg);
+}
+
+#file {
+  height: 100%;
+  padding: 0 1ch;
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+}
+
+#right {
+  display: flex;
+  align-items: center;
+  gap: 2ch;
+  padding-right: 1ch;
+}
+
+#links {
+  display: flex;
+  align-items: center;
+}
+
+#links a {
+  display: flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+
+#links img + a,
+#links a + a {
+  margin-left: 1.5ch;
+}
+
+#links a:hover {
+  color: var(--selected-fg);
+}
+
+/* The house is drawn 0.66 of its font size high, so this size stands it 0.7 lines high like the
+   icons. */
+#links .home {
+  font-size: calc(var(--lh) * 0.7 / 0.66);
+  line-height: 1;
+  color: var(--selected-fg);
+}
+
+#links img {
+  height: calc(var(--lh) * 0.7);
+  width: auto;
+}
+
+.sep {
+  white-space: pre;
+}
+
+#cmdline {
+  height: var(--lh);
+  padding: 0 1ch;
+  overflow: hidden;
+}
+
+#cmdline.error {
+  color: var(--error);
+}
+
+/* A phone keeps its width for the text. */
+@media (max-width: 700px) {
+  :root {
+    --page-columns: calc(var(--tw) + 4);
+    --side: 2ch;
+  }
+}
