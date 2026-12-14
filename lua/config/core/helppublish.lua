@@ -491,10 +491,12 @@ local function layout_images(groups, textwidth)
 				height = max_height
 				width = height * a
 			end
-			width = math.max(1, math.floor(width + 0.5))
+			-- The image stands on whole lines, and its width follows from them in fractions of a
+			-- cell, so it fills its lines. The terminal rounds the width to cells instead.
 			height = math.max(1, math.floor(height + 0.5))
+			width = math.min(height * a, max_width)
 
-			table.insert(placements, { link = first, row = first.row, col = math.floor((textwidth - width) / 2), width = width, height = height })
+			table.insert(placements, { link = first, row = first.row, col = (textwidth - width) / 2, width = width, height = height })
 			if first.blank ~= height then
 				table.insert(inserts, { after = math.min(first.row + first.blank, first.row + height), count = height - first.blank })
 			end
@@ -516,11 +518,11 @@ local function layout_images(groups, textwidth)
 
 				local widths, used = {}, gaps
 				for at = start, start + count - 1 do
-					widths[at] = math.max(1, math.floor(aspects[at] * height))
+					widths[at] = aspects[at] * height
 					used = used + widths[at]
 				end
 
-				local column = margin + math.floor((room - used) / 2)
+				local column = margin + (room - used) / 2
 				for at = start, start + count - 1 do
 					table.insert(placements, { link = group[at], row = row, col = column, width = widths[at], height = height })
 					column = column + widths[at] + gallery_gap
@@ -929,7 +931,7 @@ local function render(note, tags, palette, out, config)
 	end
 
 	for _, p in ipairs(placements) do
-		local style = ("top: calc(%d * var(--lh)); left: %dch; width: %dch; height: calc(%d * var(--lh))"):format(p.row, p.col, p.width, p.height)
+		local style = ("top: calc(%d * var(--lh)); left: %.3fch; width: %.3fch; height: calc(%d * var(--lh))"):format(p.row, p.col, p.width, p.height)
 		local src = "assets/" .. url_escape(p.link.name)
 		table.insert(html, ('<img class="image" src="%s" alt="%s" style="%s">'):format(html_escape(src), html_escape(p.link.name), style))
 	end
