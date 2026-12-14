@@ -1,53 +1,94 @@
--- The panel of an image in a help file: a small window that lists the parts of the image's link,
--- one to a row, and changes them. A right click on an image opens it, and so does K on the row of
--- an image link:
+-- The panel of an image in a help file: a small menu that lists the attributes of the image's
+-- link, one to a row, and changes them. A right click on an image opens it, and so does K on the
+-- row of an image link:
 --
---    file     court.png
---    side     left  center  right
---    cellw    -  26  +   columns  x
---    cellh    -   .  +   rows
---    width    -   .  +   pixels
---    height   -   .  +   pixels
---             open image
+--     ( court.png )
+--     beside the text, on the left, 26 x 9 cells
+--
+--     side     ( left ) ( center ) ( right )
+--     cellw    ( - )   26  ( + )  columns   x
+--     cellh    ( - )  auto ( + )  rows
+--     width    ( - )  auto ( + )  pixels
+--     height   ( - )  auto ( + )  pixels
+--
+--     ( open image )
 --
 -- Each row is one attribute of the link. A click on - or + steps a size, a click on a size asks for
--- a new one, and a click on x takes the attribute out of the link. A side taken out is the side the
--- image has without a word. In the panel, h and l step the size or the side on the cursor's row, x
--- clears it, Enter asks for a size or opens the image, and q or Esc closes the panel. Each change
--- is written to the link at once, so the image takes it while the panel stays open.
+-- a new one, a click on a side moves the image there, and a click on x takes the attribute out of
+-- the link. A side taken out is the side the image has without a word. On the keyboard, j and k
+-- move between the rows, h and l step the size or the side of the row, x clears it, Enter asks
+-- for a size or opens the image, and q or Esc closes the panel. Each change is written to the link
+-- at once, so the image follows it while the panel stays open.
 
 local M = {}
 
 local namespace = vim.api.nvim_create_namespace("help_image_panel")
-local KEY_WIDTH = 9
-local PAD = 1
+
+-- Nerd Font glyphs: the round ends of a pill, and the icons of the buttons.
+local glyph = {
+	left_end = "\u{E0B6}",
+	right_end = "\u{E0B4}",
+	image = "\u{F02E9}",
+	open = "\u{F03CC}",
+	clear = "\u{F0156}",
+	minus = "\u{F068}",
+	plus = "\u{F067}",
+	row = "\u{258E}",
+}
 
 -- The sizes a link can give, in the order the panel lists them and the link writes them, with the
--- step of one click on - or + and the unit they count.
+-- step of one click on - or +, the unit they count and the colour of their name.
 local sizes = {
-	{ key = "cellw", step = 1, unit = "columns" },
-	{ key = "cellh", step = 1, unit = "rows" },
-	{ key = "width", step = 10, unit = "pixels" },
-	{ key = "height", step = 10, unit = "pixels" },
+	{ key = "cellw", step = 1, unit = "columns", accent = "Cyan" },
+	{ key = "cellh", step = 1, unit = "rows", accent = "Cyan" },
+	{ key = "width", step = 10, unit = "pixels", accent = "Green" },
+	{ key = "height", step = 10, unit = "pixels", accent = "Green" },
 }
 local size_keys = { cellw = true, cellh = true, width = true, height = true }
 local sides = { "left", "center", "right" }
+local KEY_WIDTH = 9
 
 -- The panel that is open: its window and buffer, the note and window it belongs to, the row of the
--- link, and the kind of each of its rows. One panel is open at a time.
+-- link, the kind of each of its rows, the clickable parts of each row and the part under the mouse.
+-- One panel is open at a time.
 local panel = nil
 
+local function color(group, attribute)
+	return vim.api.nvim_get_hl(0, { name = group, link = false })[attribute]
+end
+
+-- The colours come from the colorscheme each time the panel opens: the accents from the
+-- diagnostics, the pills from the selected tab and the selection.
 local function set_highlights()
-	local links = {
-		HelpImagePanelKey = "Comment",
-		HelpImagePanelValue = "Normal",
-		HelpImagePanelUnset = "Comment",
-		HelpImagePanelButton = "Special",
-		HelpImagePanelChoice = "Comment",
-		HelpImagePanelChosen = "PmenuSel",
+	local text = color("TabLineSel", "fg") or color("Normal", "fg")
+	local pill = color("TabLineSel", "bg") or color("CursorLine", "bg")
+	local hover = color("Visual", "bg") or pill
+	local dark = color("TabLineFill", "bg") or color("Normal", "bg") or 0
+	local dim = color("Comment", "fg")
+	local accents = {
+		Blue = color("DiagnosticInfo", "fg"),
+		Cyan = color("DiagnosticHint", "fg"),
+		Green = color("DiagnosticOk", "fg"),
+		Yellow = color("DiagnosticWarn", "fg"),
+		Red = color("DiagnosticError", "fg"),
 	}
-	for name, link in pairs(links) do
-		vim.api.nvim_set_hl(0, name, { link = link, default = true })
+
+	local groups = {
+		HelpImagePanelPill = { fg = text, bg = pill },
+		HelpImagePanelPillEnd = { fg = pill },
+		HelpImagePanelHover = { fg = text, bg = hover, bold = true },
+		HelpImagePanelHoverEnd = { fg = hover },
+		HelpImagePanelValue = { fg = text, bold = true },
+		HelpImagePanelDim = { fg = dim, italic = true },
+		HelpImagePanelBorder = { fg = dim },
+	}
+	for name, accent in pairs(accents) do
+		groups["HelpImagePanelKey" .. name] = { fg = accent, bold = true }
+		groups["HelpImagePanelOn" .. name] = { fg = dark, bg = accent, bold = true }
+		groups["HelpImagePanelOn" .. name .. "End"] = { fg = accent }
+	end
+	for name, highlight in pairs(groups) do
+		vim.api.nvim_set_hl(0, name, highlight)
 	end
 end
 
@@ -110,13 +151,13 @@ local function close()
 	end
 	local closing = panel
 	panel = nil
+	vim.o.mousemoveevent = closing.mousemoveevent
 	if vim.api.nvim_win_is_valid(closing.win) then
 		vim.api.nvim_win_close(closing.win, true)
 	end
 	if vim.api.nvim_buf_is_valid(closing.buf) then
 		vim.api.nvim_buf_delete(closing.buf, { force = true })
 	end
-	require("volt.state")[closing.buf] = nil
 end
 
 local redraw
@@ -134,13 +175,13 @@ local function write(link)
 		vim.api.nvim_buf_set_text(panel.note, panel.row - 1, first, panel.row - 1, last - 1, { text })
 		vim.api.nvim_exec_autocmds("TextChanged", { buffer = panel.note })
 	end)
-	-- The box takes its new size once the note is laid out, so the panel is drawn after that.
+	redraw()
+	-- The box takes its new size once the note is laid out, so the panel is drawn again after that.
 	vim.defer_fn(function()
 		if panel then
 			redraw()
 		end
 	end, 50)
-	redraw()
 end
 
 -- The size a step starts from when the link gives none: the size of the box as it is drawn.
@@ -214,6 +255,20 @@ local function choose_side(side)
 	write(link)
 end
 
+local function step_side(direction)
+	local link = read_link()
+	if not link then
+		return
+	end
+	local at = 1
+	for index, side in ipairs(sides) do
+		if side == current_side(link) then
+			at = index
+		end
+	end
+	choose_side(sides[math.max(1, math.min(#sides, at + direction))])
+end
+
 -- Takes the attribute of a row of the panel out of the link.
 local function clear(kind)
 	local link = read_link()
@@ -230,20 +285,6 @@ local function clear(kind)
 	write(link)
 end
 
-local function step_side(direction)
-	local link = read_link()
-	if not link then
-		return
-	end
-	local at = 1
-	for index, side in ipairs(sides) do
-		if side == current_side(link) then
-			at = index
-		end
-	end
-	choose_side(sides[math.max(1, math.min(#sides, at + direction))])
-end
-
 local function open_image()
 	local link = read_link()
 	if not link then
@@ -256,140 +297,255 @@ local function open_image()
 	require("config.core.helpbox").open_image(path)
 end
 
-local function key_cell(key)
-	return { string.rep(" ", PAD) .. key .. string.rep(" ", KEY_WIDTH - #key), "HelpImagePanelKey" }
+-- A pill: text between two round ends, all of it one clickable part. Its colours follow its state:
+-- the accent when it is the chosen one, a lighter fill under the mouse, and the plain fill else.
+local function pill(text, id, action, chosen_accent)
+	local body, ends = "HelpImagePanelPill", "HelpImagePanelPillEnd"
+	if chosen_accent then
+		body, ends = "HelpImagePanelOn" .. chosen_accent, "HelpImagePanelOn" .. chosen_accent .. "End"
+	elseif panel.hovered == id then
+		body, ends = "HelpImagePanelHover", "HelpImagePanelHoverEnd"
+	end
+	return {
+		{ glyph.left_end, ends, action, id },
+		{ text, body, action, id },
+		{ glyph.right_end, ends, action, id },
+	}
 end
 
--- The rows of the panel, as volt draws them: each row a list of { text, highlight, action }, and
--- the kind of each row, which the keys of the panel act on.
+-- A clickable icon without a pill, as the x that clears a row.
+local function icon(text, accent, id, action)
+	local highlight = panel.hovered == id and "HelpImagePanelOn" .. accent or "HelpImagePanelKey" .. accent
+	return { { " " .. text .. " ", highlight, action, id } }
+end
+
+local function key_cell(row_index, key, accent)
+	local marker = panel.cursor_row == row_index and glyph.row or " "
+	return {
+		{ marker, "HelpImagePanelKey" .. accent },
+		{ " " .. key .. string.rep(" ", KEY_WIDTH - #key), "HelpImagePanelKey" .. accent },
+	}
+end
+
+-- What the box of the image is: where it stands and how many cells it takes.
+local function describe(link)
+	if panel.gallery then
+		return "one of a gallery, which sets its size"
+	end
+	local box = box_of_link()
+	if not box then
+		return "drawn where its link is"
+	end
+	local rows = box.last - box.first + 1 - require("config.core.helpbox").spare_rows(box.side)
+	local where = {
+		left = "beside the text, on the left",
+		right = "beside the text, on the right",
+		centre = "on a line of its own",
+	}
+	return ("%s, %d x %d cells"):format(where[box.side] or link.side or "", box.width, rows)
+end
+
+-- The rows of the panel, each a list of chunks { text, highlight, action, id }, and the kind of each
+-- row, which the keys of the panel act on.
 local function rows()
 	local link = read_link()
 	if not link then
 		return {}, {}
 	end
 	local lines, kinds = {}, {}
-	table.insert(lines, { key_cell("file"), { link.name, "HelpImagePanelValue", open_image } })
-	table.insert(kinds, { kind = "open" })
+	local function add(kind, line)
+		table.insert(lines, line)
+		table.insert(kinds, kind)
+		return #lines
+	end
+	local function join(...)
+		local line = {}
+		for _, part in ipairs({ ... }) do
+			vim.list_extend(line, part)
+		end
+		return line
+	end
 
-	if panel.gallery then
-		table.insert(lines, { key_cell("size"), { "set by its gallery", "HelpImagePanelUnset" } })
-		table.insert(kinds, { kind = "none" })
-	else
-		local side_line = { key_cell("side") }
-		local chosen = current_side(link)
-		for index, side in ipairs(sides) do
-			if index > 1 then
-				table.insert(side_line, { "  " })
-			end
-			local highlight = side == chosen and "HelpImagePanelChosen" or "HelpImagePanelChoice"
-			table.insert(side_line, {
-				side,
-				highlight,
-				function()
-					choose_side(side)
-				end,
-			})
-		end
+	local title = {
+		{ " " },
+		{ glyph.left_end, "HelpImagePanelOnYellowEnd", open_image, "title" },
+		{ glyph.image .. "  " .. link.name, "HelpImagePanelOnYellow", open_image, "title" },
+		{ glyph.right_end, "HelpImagePanelOnYellowEnd", open_image, "title" },
+	}
+	add({ kind = "open" }, title)
+	add({ kind = "none" }, { { "  " .. describe(link), "HelpImagePanelDim" } })
+	add({ kind = "none" }, { { "" } })
+
+	if not panel.gallery then
+		local index = #lines + 1
 		local side_kind = { kind = "side" }
-		if link.side then
-			table.insert(side_line, { "   " })
-			table.insert(side_line, {
-				"x",
-				"HelpImagePanelButton",
-				function()
-					clear(side_kind)
-				end,
-			})
+		local chosen = current_side(link)
+		local line = key_cell(index, "side", "Blue")
+		for number, side in ipairs(sides) do
+			if number > 1 then
+				table.insert(line, { " " })
+			end
+			vim.list_extend(
+				line,
+				pill(" " .. side .. " ", "side-" .. side, function()
+					choose_side(side)
+				end, side == chosen and "Blue" or nil)
+			)
 		end
-		table.insert(lines, side_line)
-		table.insert(kinds, side_kind)
+		if link.side then
+			table.insert(line, { " " })
+			vim.list_extend(
+				line,
+				icon(glyph.clear, "Red", "clear-side", function()
+					clear(side_kind)
+				end)
+			)
+		end
+		add(side_kind, line)
 
 		for _, size in ipairs(sizes) do
-			local value = link[size.key]
-			local shown = value and tostring(value) or "."
-			local line = {
-				key_cell(size.key),
-				{
-					"-",
-					"HelpImagePanelButton",
-					function()
-						step_size(size.key, -1)
-					end,
-				},
-				{ "  " .. string.rep(" ", math.max(0, 4 - #shown)) },
-				{
-					shown,
-					value and "HelpImagePanelValue" or "HelpImagePanelUnset",
-					function()
-						ask_size(size.key)
-					end,
-				},
-				{ "  " },
-				{
-					"+",
-					"HelpImagePanelButton",
-					function()
-						step_size(size.key, 1)
-					end,
-				},
-				{ "   " .. size.unit .. string.rep(" ", 7 - #size.unit), "HelpImagePanelUnset" },
-			}
+			index = #lines + 1
 			local size_kind = { kind = "size", key = size.key }
+			local value = link[size.key]
+			local shown = value and tostring(value) or "auto"
+			local padding = math.max(0, 6 - vim.fn.strwidth(shown))
+			local left_pad = math.floor(padding / 2)
+			local line = join(
+				key_cell(index, size.key, size.accent),
+				pill(" " .. glyph.minus .. " ", size.key .. "-minus", function()
+					step_size(size.key, -1)
+				end),
+				{
+					{ string.rep(" ", left_pad + 1) },
+					{
+						shown,
+						value and "HelpImagePanelValue" or "HelpImagePanelDim",
+						function()
+							ask_size(size.key)
+						end,
+						size.key .. "-value",
+					},
+					{ string.rep(" ", padding - left_pad + 1) },
+				},
+				pill(" " .. glyph.plus .. " ", size.key .. "-plus", function()
+					step_size(size.key, 1)
+				end),
+				{ { "  " .. size.unit .. string.rep(" ", 8 - #size.unit), "HelpImagePanelDim" } }
+			)
 			if value then
-				table.insert(line, { "  " })
-				table.insert(line, {
-					"x",
-					"HelpImagePanelButton",
-					function()
+				vim.list_extend(
+					line,
+					icon(glyph.clear, "Red", size.key .. "-clear", function()
 						clear(size_kind)
-					end,
-				})
+					end)
+				)
 			end
-			table.insert(lines, line)
-			table.insert(kinds, size_kind)
+			add(size_kind, line)
 		end
 	end
 
-	table.insert(lines, { { string.rep(" ", PAD + KEY_WIDTH) }, { "open image", "HelpImagePanelButton", open_image } })
-	table.insert(kinds, { kind = "open" })
+	add({ kind = "none" }, { { "" } })
+	local open_index = #lines + 1
+	add({ kind = "open" }, join({ { panel.cursor_row == open_index and glyph.row or " ", "HelpImagePanelKeyYellow" }, { " " } }, pill(" " .. glyph.open .. "  open image ", "open", open_image)))
+	local hint = panel.gallery and "  enter open   q close" or "  j k move   h l step   x clear   enter edit   q close"
+	add({ kind = "none" }, { { hint, "HelpImagePanelDim" } })
 	return lines, kinds
 end
 
+-- Draws the rows over the blank lines of the panel's buffer, and records where each clickable part
+-- of a row starts and ends, in screen columns.
 redraw = function()
 	if not panel or not vim.api.nvim_buf_is_valid(panel.buf) then
 		return
 	end
-	local _, kinds = rows()
+	local lines, kinds = rows()
 	if #kinds == 0 then
 		close()
 		return
 	end
 	panel.kinds = kinds
-	vim.bo[panel.buf].modifiable = true
+	panel.clickables = {}
 	vim.api.nvim_buf_clear_namespace(panel.buf, namespace, 0, -1)
-	local volt = require("volt")
-	volt.gen_data({
-		{
-			buf = panel.buf,
-			ns = namespace,
-			xpad = 0,
-			layout = {
-				{
-					name = "link",
-					lines = function()
-						return (rows())
-					end,
-				},
-			},
-		},
-	})
-	volt.run(panel.buf, { h = #kinds, w = panel.width })
+	for row, line in ipairs(lines) do
+		local chunks, parts, col = {}, {}, 0
+		for _, chunk in ipairs(line) do
+			local width = vim.fn.strwidth(chunk[1])
+			table.insert(chunks, { chunk[1], chunk[2] })
+			if chunk[3] then
+				table.insert(parts, { first = col, last = col + width - 1, action = chunk[3], id = chunk[4] })
+			end
+			col = col + width
+		end
+		panel.clickables[row] = parts
+		vim.api.nvim_buf_set_extmark(panel.buf, namespace, row - 1, 0, { virt_text = chunks, virt_text_pos = "overlay" })
+	end
+end
+
+-- The clickable part under the mouse, when the mouse is over the panel.
+local function part_under_mouse()
+	local mouse = vim.fn.getmousepos()
+	if mouse.winid ~= panel.win or mouse.line == 0 then
+		return nil, mouse
+	end
+	for _, part in ipairs(panel.clickables[mouse.line] or {}) do
+		if mouse.column - 1 >= part.first and mouse.column - 1 <= part.last then
+			return part, mouse
+		end
+	end
+	return nil, mouse
+end
+
+-- A click of any count on a part runs it once, as quick clicks are each a click of their own. A
+-- click outside the panel closes it and goes on to where it landed.
+local function click()
+	if not panel then
+		return
+	end
+	local part, mouse = part_under_mouse()
+	if mouse.winid ~= panel.win then
+		close()
+		vim.api.nvim_feedkeys(vim.keycode("<LeftMouse>"), "n", false)
+		return
+	end
+	if panel.kinds[mouse.line] and panel.kinds[mouse.line].kind ~= "none" then
+		panel.cursor_row = mouse.line
+		vim.api.nvim_win_set_cursor(panel.win, { mouse.line, 0 })
+	end
+	if part then
+		part.action()
+	end
+	redraw()
+end
+
+local function hover()
+	if not panel then
+		return
+	end
+	local part = part_under_mouse()
+	local id = part and part.id
+	if id ~= panel.hovered then
+		panel.hovered = id
+		redraw()
+	end
+end
+
+-- Moves the cursor to the next row that does something, in the given direction.
+local function move(direction)
+	local row = panel.cursor_row
+	repeat
+		row = row + direction
+	until not panel.kinds[row] or panel.kinds[row].kind ~= "none"
+	if panel.kinds[row] then
+		panel.cursor_row = row
+		vim.api.nvim_win_set_cursor(panel.win, { row, 0 })
+		redraw()
+	end
 end
 
 local function set_keys(buf)
 	local function on_row(action)
 		return function()
-			local kind = panel and panel.kinds[vim.api.nvim_win_get_cursor(0)[1]]
+			local kind = panel and panel.kinds[panel.cursor_row]
 			if kind then
 				action(kind)
 			end
@@ -404,14 +560,28 @@ local function set_keys(buf)
 			end
 		end)
 	end
+	local function map(lhs, rhs)
+		vim.keymap.set("n", lhs, rhs, { buffer = buf, nowait = true })
+	end
 
-	local options = { buffer = buf, nowait = true }
-	vim.keymap.set("n", "h", step(-1), options)
-	vim.keymap.set("n", "-", step(-1), options)
-	vim.keymap.set("n", "l", step(1), options)
-	vim.keymap.set("n", "+", step(1), options)
-	vim.keymap.set(
-		"n",
+	for _, lhs in ipairs({ "j", "<Down>", "<Tab>" }) do
+		map(lhs, function()
+			move(1)
+		end)
+	end
+	for _, lhs in ipairs({ "k", "<Up>", "<S-Tab>" }) do
+		map(lhs, function()
+			move(-1)
+		end)
+	end
+	for _, lhs in ipairs({ "h", "-", "<Left>" }) do
+		map(lhs, step(-1))
+	end
+	for _, lhs in ipairs({ "l", "+", "<Right>" }) do
+		map(lhs, step(1))
+	end
+	map("x", on_row(clear))
+	map(
 		"<CR>",
 		on_row(function(kind)
 			if kind.kind == "size" then
@@ -419,46 +589,92 @@ local function set_keys(buf)
 			elseif kind.kind == "open" then
 				open_image()
 			end
-		end),
-		options
+		end)
 	)
-	vim.keymap.set("n", "x", on_row(clear), options)
-	vim.keymap.set("n", "q", close, options)
-	vim.keymap.set("n", "<Esc>", close, options)
+	map("q", close)
+	map("<Esc>", close)
+
+	for _, count in ipairs({ "", "2-", "3-", "4-" }) do
+		map("<" .. count .. "LeftMouse>", click)
+		map("<" .. count .. "LeftDrag>", "<Nop>")
+		map("<" .. count .. "LeftRelease>", "<Nop>")
+	end
+	map("<RightMouse>", close)
+	map("<MouseMove>", hover)
 end
 
--- Opens the panel of the link on a row of a note, with its top left corner at a screen cell
--- counted from one.
-local function open(note, note_win, row, gallery, screen_row, screen_col)
+-- The screen cell, counted from zero, where a panel of the given size stands beside the image: on
+-- its right when the screen has room, else on its left, else under it. Without an area, the cell
+-- given, counted from one.
+local function beside_image(note_win, area, width, height, screen_row, screen_col)
+	local columns, lines = vim.o.columns, vim.o.lines - vim.o.cmdheight
+	local function clamp(row, col)
+		return math.max(0, math.min(row, lines - height - 2)), math.max(0, math.min(col, columns - width - 2))
+	end
+	if not area then
+		return clamp(screen_row, screen_col - 1)
+	end
+	local info = vim.fn.getwininfo(note_win)[1]
+	local top = vim.fn.screenpos(note_win, area.row, 1).row
+	if top == 0 then
+		return clamp(screen_row, screen_col - 1)
+	end
+	local image_left = info.wincol - 1 + info.textoff + area.col
+	local right = image_left + area.width + 1
+	if right + width + 2 <= columns then
+		return clamp(top - 2, right)
+	end
+	if image_left - width - 3 >= 0 then
+		return clamp(top - 2, image_left - width - 3)
+	end
+	return clamp(top - 1 + area.height, image_left)
+end
+
+-- Opens the panel of a link of a note beside its image, or at a screen cell counted from one when
+-- the image has no place of its own.
+local function open(note, note_win, link, screen_row, screen_col)
+	local row, gallery = link.row, link.gallery
 	close()
 	set_highlights()
 	local buf = vim.api.nvim_create_buf(false, true)
-	panel = { buf = buf, note = note, note_win = note_win, row = row, gallery = gallery, kinds = {} }
+	panel = {
+		buf = buf,
+		note = note,
+		note_win = note_win,
+		row = row,
+		gallery = gallery,
+		kinds = {},
+		clickables = {},
+		cursor_row = 1,
+		mousemoveevent = vim.o.mousemoveevent,
+	}
 
-	local link = read_link()
 	local lines, kinds = rows()
-	if not link or #kinds == 0 then
+	if #kinds == 0 then
 		close()
 		return false
 	end
+	-- The widest the rows get: the longest row now, and room for an x that a later change adds.
 	local width = 0
 	for _, line in ipairs(lines) do
 		local length = 0
 		for _, chunk in ipairs(line) do
 			length = length + vim.fn.strwidth(chunk[1])
 		end
-		width = math.max(width, length + PAD)
+		width = math.max(width, length)
 	end
-	-- Room for the x of an attribute that is given later.
-	panel.width = width + 3
-
-	-- The panel opens under the cell, or above it when the screen ends first.
+	width = width + 4
 	local height = #kinds
-	local top = screen_row
-	if top + height + 2 > vim.o.lines - vim.o.cmdheight then
-		top = math.max(0, screen_row - height - 3)
+	local blank = {}
+	for _ = 1, height do
+		table.insert(blank, string.rep(" ", width))
 	end
-	local left = math.max(0, math.min(screen_col - 1, vim.o.columns - width - 2))
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, blank)
+	vim.bo[buf].modifiable = false
+	vim.bo[buf].bufhidden = "wipe"
+
+	local top, left = beside_image(note_win, link.area, width, height, screen_row, screen_col)
+	vim.api.nvim_buf_set_name(buf, "image " .. buf)
 	panel.win = vim.api.nvim_open_win(buf, true, {
 		relative = "editor",
 		row = top,
@@ -467,13 +683,13 @@ local function open(note, note_win, row, gallery, screen_row, screen_col)
 		height = height,
 		style = "minimal",
 		border = "rounded",
-		title = " image ",
 	})
-	vim.wo[panel.win].cursorline = true
+	vim.wo[panel.win].winhighlight = "FloatBorder:HelpImagePanelBorder,NormalFloat:Normal"
+	vim.o.mousemoveevent = true
 
-	require("volt.events").add(buf)
 	set_keys(buf)
 	redraw()
+	move(1)
 	vim.api.nvim_create_autocmd("WinLeave", {
 		buffer = buf,
 		once = true,
@@ -494,7 +710,7 @@ function M.open_at_mouse()
 	if not link then
 		return false
 	end
-	return open(note, mouse.winid, link.row, link.gallery, mouse.screenrow, mouse.screencol)
+	return open(note, mouse.winid, link, mouse.screenrow, mouse.screencol)
 end
 
 -- K on the row of an image link opens its panel under the cursor. Returns false on any other row.
@@ -508,7 +724,7 @@ function M.open_at_cursor()
 		return false
 	end
 	local position = vim.fn.screenpos(win, cursor[1], cursor[2] + 1)
-	return open(note, win, link.row, link.gallery, position.row, position.col)
+	return open(note, win, link, position.row, position.col)
 end
 
 return M
