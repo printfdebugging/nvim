@@ -50,6 +50,7 @@ end
 
 box_key("i", "<CR>", helpbox.enter)
 box_key("n", "o", helpbox.open_below)
+box_key("n", "O", helpbox.open_above)
 
 -- After every change the boxes are checked: a box that lost lines or had lines put among its dots
 -- is laid out again at its size, and the dots of an image whose link is gone go too.

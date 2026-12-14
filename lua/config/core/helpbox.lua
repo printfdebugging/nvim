@@ -819,30 +819,99 @@ function M.enter()
 	return true
 end
 
--- o on a row of a box starts a new paragraph beside it, after the text of the row, in Insert mode.
+-- Presses Enter at the end of the text on a row of a box, in Insert mode, so the new paragraph and
+-- the text typed into it are one change to undo.
+local function enter_after_text(box, row, lines)
+	local line = lines[row]
+	local text_end = (box.side == "left" or row > box.last) and #line or ((line:find("%s*%.%.+%s*$") or 1) - 1)
+	if text_end < #line then
+		vim.api.nvim_win_set_cursor(0, { row, text_end })
+		vim.api.nvim_feedkeys(vim.keycode("i<CR>"), "mi", false)
+	else
+		vim.api.nvim_win_set_cursor(0, { row, math.max(#line - 1, 0) })
+		vim.api.nvim_feedkeys(vim.keycode("a<CR>"), "mi", false)
+	end
+end
+
+-- o on a row of a box, or on its link line, starts a new paragraph after the paragraph the cursor
+-- is in, in Insert mode.
 function M.open_below()
 	local buf = vim.api.nvim_get_current_buf()
 	local cursor = vim.api.nvim_win_get_cursor(0)
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-	local box = M.at(lines, cursor[1])
+	local row = cursor[1]
+	local box = M.at(lines, row)
+	-- On the line of the image link, the new paragraph goes beside the image, at its top, or under
+	-- an image in the middle, which has nothing beside it.
+	for _, found in ipairs(box and {} or M.find(lines)) do
+		if found.link == row then
+			box, row = found, found.first
+		end
+	end
+	if not box then
+		return false
+	end
+	if box.side == "centre" then
+		-- The new line starts at the left edge, not at the indent of the dots above it.
+		vim.api.nvim_win_set_cursor(0, { box.last, 0 })
+		vim.api.nvim_feedkeys(vim.keycode("o<Cmd>lua vim.api.nvim_set_current_line('')<CR>"), "ni", false)
+		return true
+	end
+
+	-- The new paragraph starts after the paragraph the cursor is in, as in a word processor, which
+	-- may carry on under the box.
+	while row < box.last and M.text_of(box, lines[row]) ~= "" and M.text_of(box, lines[row + 1]) ~= "" do
+		row = row + 1
+	end
+	local carried_rows = continuation(lines, box)
+	if row == box.last and #carried_rows > 0 then
+		row = carried_rows[#carried_rows]
+	end
+
+	enter_after_text(box, row, lines)
+	return true
+end
+
+-- O on the link line of a box, or in its first paragraph, opens a line above the link, and the box
+-- moves down with its image. O in a later paragraph beside the box starts a new paragraph in front
+-- of that one.
+function M.open_above()
+	local buf = vim.api.nvim_get_current_buf()
+	local cursor = vim.api.nvim_win_get_cursor(0)
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local row = cursor[1]
+	local box = M.at(lines, row)
+	local on_link = false
+	for _, found in ipairs(box and {} or M.find(lines)) do
+		if found.link == row then
+			box, on_link = found, true
+		end
+	end
 	if not box then
 		return false
 	end
 
-	local line = lines[cursor[1]]
-	local text_end = box.side == "left" and #line or ((line:find("%s*%.%.+%s*$") or 1) - 1)
-	M.relayout(buf, cursor[1], { cursor = { cursor[1], text_end }, split = true })
-
-	-- The new row of the left side ends in the gap after the dots, and the right side starts at
-	-- column zero, so each side starts typing where its text goes.
-	local row = vim.api.nvim_win_get_cursor(0)[1]
-	local new_line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1] or ""
-	if box.side == "right" and new_line:find("%.%.+%s*$") then
-		vim.api.nvim_win_set_cursor(0, { row, 0 })
-		vim.cmd("startinsert")
-	else
-		vim.cmd("startinsert!")
+	local start = row
+	while not on_link and start > box.first and M.text_of(box, lines[start]) ~= "" and M.text_of(box, lines[start - 1]) ~= "" do
+		start = start - 1
 	end
+	local first_paragraph = true
+	for above = box.first, start - 1 do
+		first_paragraph = first_paragraph and M.text_of(box, lines[above]) == ""
+	end
+
+	if on_link or box.side == "centre" or first_paragraph then
+		vim.api.nvim_win_set_cursor(0, { box.link, 0 })
+		vim.api.nvim_feedkeys("O", "ni", false)
+		return true
+	end
+
+	-- The new paragraph opens after the paragraph above, by Enter at the end of its last row.
+	local above = start - 1
+	while M.text_of(box, lines[above]) == "" do
+		above = above - 1
+	end
+	enter_after_text(box, above, lines)
 	return true
 end
 
