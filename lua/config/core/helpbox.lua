@@ -178,9 +178,35 @@ function M.find(lines, textwidth)
 	return boxes
 end
 
--- The box whose hashes are on the given row, if any.
-function M.at(lines, row)
-	for _, box in ipairs(M.find(lines)) do
+-- The lines of each buffer and the boxes among them, as they stood at its last change.
+local snapshots = {}
+
+-- The lines of a buffer and its boxes. They are read again only after the buffer changed, so the
+-- handlers that run on each key and each move of the cursor share one read. The tables are shared
+-- too, and stay as they are.
+function M.snapshot(buf)
+	buf = buf == 0 and vim.api.nvim_get_current_buf() or buf
+	local tick = vim.api.nvim_buf_get_changedtick(buf)
+	local textwidth = textwidth_of(vim.bo[buf].textwidth)
+	local snapshot = snapshots[buf]
+	if not snapshot or snapshot.tick ~= tick or snapshot.textwidth ~= textwidth then
+		local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+		snapshot = { tick = tick, textwidth = textwidth, lines = lines, boxes = M.find(lines, textwidth) }
+		snapshots[buf] = snapshot
+	end
+	return snapshot.lines, snapshot.boxes
+end
+
+vim.api.nvim_create_autocmd("BufWipeout", {
+	group = vim.api.nvim_create_augroup("help_box_snapshots", { clear = true }),
+	callback = function(event)
+		snapshots[event.buf] = nil
+	end,
+})
+
+-- The box among boxes whose hashes are on the given row, if any.
+function M.at(boxes, row)
+	for _, box in ipairs(boxes) do
 		if box.side == "centre" and row >= box.first and row <= box.last then
 			return nil
 		end
@@ -434,8 +460,8 @@ end
 -- letter. With split, a new paragraph starts at the cursor. Returns true when it did anything.
 function M.relayout(buf, row, options)
 	options = options or {}
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-	local box = M.at(lines, row)
+	local lines, boxes = M.snapshot(buf)
+	local box = M.at(boxes, row)
 	if not box then
 		return false
 	end
@@ -789,9 +815,9 @@ function M.check(buf)
 	end
 
 	local textwidth = textwidth_of(vim.bo[buf].textwidth)
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local lines, found = M.snapshot(buf)
 	local boxes = {}
-	for _, box in ipairs(M.find(lines, textwidth)) do
+	for _, box in ipairs(found) do
 		boxes[box.link] = box
 	end
 
@@ -827,9 +853,9 @@ function M.check(buf)
 	end
 
 	if changed then
-		lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+		_, found = M.snapshot(buf)
 	end
-	for _, box in ipairs(M.find(lines, textwidth)) do
+	for _, box in ipairs(found) do
 		if #vim.api.nvim_buf_get_extmarks(buf, box_namespace, { box.link - 1, 0 }, { box.link - 1, 0 }, {}) == 0 then
 			remember(buf, box.link, box.width, box.last - box.first + 1, box.side)
 		end
@@ -854,10 +880,10 @@ function M.keep_cursor_off_hashes()
 		return
 	end
 
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local lines, boxes = M.snapshot(buf)
 	local textwidth = textwidth_of(vim.bo[buf].textwidth)
 	local insert = vim.fn.mode():match("^[iR]") ~= nil
-	for _, box in ipairs(M.find(lines, textwidth)) do
+	for _, box in ipairs(boxes) do
 		if cursor[1] >= box.first and cursor[1] <= box.last and box.side ~= "centre" then
 			local col = cursor[2]
 			if box.side == "left" and #line < box.width + #M.GAP and vim.bo[buf].modifiable then
@@ -907,8 +933,8 @@ function M.formatexpr()
 		return 1
 	end
 
-	local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
-	return M.at(lines, vim.v.lnum) and 0 or 1
+	local _, boxes = M.snapshot(0)
+	return M.at(boxes, vim.v.lnum) and 0 or 1
 end
 
 -- After a change in Insert mode on a row of a box, the text is wrapped again when it no longer
@@ -920,8 +946,8 @@ function M.on_text_changed(buf)
 		return
 	end
 
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-	local box = M.at(lines, cursor[1])
+	local _, boxes = M.snapshot(buf)
+	local box = M.at(boxes, cursor[1])
 	if not box then
 		return
 	end
@@ -938,8 +964,8 @@ end
 function M.enter()
 	local buf = vim.api.nvim_get_current_buf()
 	local cursor = vim.api.nvim_win_get_cursor(0)
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-	if not M.at(lines, cursor[1]) then
+	local lines, boxes = M.snapshot(buf)
+	if not M.at(boxes, cursor[1]) then
 		return false
 	end
 
@@ -966,9 +992,9 @@ end
 function M.open_below()
 	local buf = vim.api.nvim_get_current_buf()
 	local cursor = vim.api.nvim_win_get_cursor(0)
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local lines, boxes = M.snapshot(buf)
 	local row = cursor[1]
-	local box = M.at(lines, row)
+	local box = M.at(boxes, row)
 	-- On the line of the image link, the new paragraph goes beside the image, at its top, or under
 	-- an image in the middle, which has nothing beside it.
 	for _, found in ipairs(box and {} or M.find(lines)) do
@@ -1006,9 +1032,9 @@ end
 function M.open_above()
 	local buf = vim.api.nvim_get_current_buf()
 	local cursor = vim.api.nvim_win_get_cursor(0)
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local lines, boxes = M.snapshot(buf)
 	local row = cursor[1]
-	local box = M.at(lines, row)
+	local box = M.at(boxes, row)
 	local on_link = false
 	for _, found in ipairs(box and {} or M.find(lines)) do
 		if found.link == row then
@@ -1048,8 +1074,9 @@ end
 function M.backspace()
 	local buf = vim.api.nvim_get_current_buf()
 	local cursor = vim.api.nvim_win_get_cursor(0)
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-	local box = M.at(lines, cursor[1])
+	local lines, boxes = M.snapshot(buf)
+	local box = M.at(boxes, cursor[1])
+	lines = vim.list_slice(lines)
 	if not box or box.side ~= "left" or cursor[2] > box.width + #M.GAP then
 		return false
 	end

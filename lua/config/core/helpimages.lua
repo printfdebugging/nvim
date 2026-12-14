@@ -71,9 +71,9 @@ end
 local function find_links(buf)
 	local found = {}
 	local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local lines, boxes = require("config.core.helpbox").snapshot(buf)
 	local boxed = {}
-	for _, box in ipairs(require("config.core.helpbox").find(lines)) do
+	for _, box in ipairs(boxes) do
 		boxed[box.link] = true
 	end
 	-- Each file is looked up once in a pass, however many links name it.
@@ -520,14 +520,14 @@ end
 -- blank lines it needs. Returns whether an image size is still being read.
 local function draw_boxes(buf, old, new, textwidth)
 	local helpbox = require("config.core.helpbox")
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local lines, boxes = helpbox.snapshot(buf)
 	local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
 	local cell = Snacks.image.terminal.size()
 	local waiting = false
 	local resize = nil
 	local seen = {}
 
-	for _, box in ipairs(helpbox.find(lines)) do
+	for _, box in ipairs(boxes) do
 		local path = vim.fs.joinpath(dir, "assets", box.name)
 		local ratio = vim.uv.fs_stat(path) and aspect(path)
 		if ratio == nil then
