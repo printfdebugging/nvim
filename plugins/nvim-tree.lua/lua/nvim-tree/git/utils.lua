@@ -104,6 +104,18 @@ local function nil_insert(t, k)
   return t
 end
 
+-- fnamemodify() returns forward slashes on Windows since Neovim 0.13, and the tree's paths keep
+-- backslashes, so the parent is turned back to them.
+---@param path string
+---@return string
+local function parent_of(path)
+  local parent = vim.fn.fnamemodify(path, ":h")
+  if vim.fn.has("win32") == 1 then
+    parent = parent:gsub("/", "\\")
+  end
+  return parent
+end
+
 ---@param project_files GitProjectFiles
 ---@param cwd string|nil
 ---@return GitProjectDirs
@@ -114,7 +126,7 @@ function M.project_files_to_project_dirs(project_files, cwd)
   project_dirs.direct = {}
   for p, s in pairs(project_files) do
     if s ~= "!!" then
-      local modified = vim.fn.fnamemodify(p, ":h")
+      local modified = parent_of(p)
       project_dirs.direct[modified] = nil_insert(project_dirs.direct[modified], s)
     end
   end
@@ -123,8 +135,13 @@ function M.project_files_to_project_dirs(project_files, cwd)
   for dirname, statuses in pairs(project_dirs.direct) do
     for s, _ in pairs(statuses) do
       local modified = dirname
+      -- The walk stops at the root too, where the parent of C:\ is C:\ again.
       while modified ~= cwd and modified ~= "/" do
-        modified = vim.fn.fnamemodify(modified, ":h")
+        local parent = parent_of(modified)
+        if parent == modified then
+          break
+        end
+        modified = parent
         project_dirs.indirect[modified] = nil_insert(project_dirs.indirect[modified], s)
       end
     end
