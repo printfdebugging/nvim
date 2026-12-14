@@ -2,13 +2,14 @@
 -- The file is looked up in the assets directory beside the help file. The width and height are in
 -- pixels and bound the image the way they bound the feh window, with the aspect ratio kept.
 --
--- A link that stands alone on its line is drawn over the blank lines under it, so the cursor moves
--- through the image one line at a time, and an image narrower than the textwidth stands in the
--- middle of it. Where an image needs more blank lines than there are, they are added to the file,
--- with one more under it, and when its link is deleted the blank lines left under it go too.
+-- A link that stands alone on its line gets a block of hashes under it, a box, which helpbox
+-- describes, and the image is drawn over the hashes. A link in a line of text is drawn where it is.
 --
--- Links that stand alone on lines next to each other form a gallery: rows of three images of one
--- height, each as wide as that height makes it, and a row too wide for the textwidth is made lower.
+-- A link to a .gallery file alone on its line is a gallery, which helpgallery describes. It is
+-- drawn over a block of hashes under its link, as an image in the middle is, with an image of the
+-- gallery on each part of the block. Links to images alone on lines next to each other, the way a
+-- gallery was written before galleries had files of their own, become a gallery file and a link
+-- to it.
 --
 -- Only the images within a screen of the lines on view are drawn.
 
@@ -18,15 +19,10 @@ local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, 
 
 -- Every image leaves this many empty columns on each side of the textwidth.
 local margin = 3
--- The height of a row of a gallery in lines, the columns between its images, and the images in a row.
-local gallery_height = 10
-local gallery_gap = 2
-local gallery_columns = 3
+-- The images in a row of a gallery made from links on lines next to each other.
+local converted_columns = 3
 
 local namespace = vim.api.nvim_create_namespace("help_images")
--- Each image alone on its line, or each gallery, has a mark from its first link to its last blank
--- line, which moves with the text. A mark is found again by the line it starts on.
-local area_namespace = vim.api.nvim_create_namespace("help_image_areas")
 -- Each placement has a mark on its link, which moves with the text the same way the image does.
 local anchor_namespace = vim.api.nvim_create_namespace("help_image_anchors")
 
@@ -89,7 +85,8 @@ local function find_links(buf)
 
 			local name = inner:match("^(%S+)")
 			local extension = name and name:match("%.(%w+)$")
-			local path = extension and formats[extension:lower()] and vim.fs.joinpath(dir, "assets", name)
+			local gallery = extension ~= nil and extension:lower() == "gallery"
+			local path = extension and (formats[extension:lower()] or gallery) and vim.fs.joinpath(dir, "assets", name)
 			if path and stats[path] == nil then
 				stats[path] = vim.uv.fs_stat(path) or false
 			end
@@ -106,7 +103,8 @@ local function find_links(buf)
 					first = first,
 					last = last,
 					path = path,
-					broken = not readable(path, extension, stats[path]),
+					gallery = gallery,
+					broken = not gallery and not readable(path, extension, stats[path]),
 					width = tonumber(inner:match("width=(%d+)")),
 					cell_width = tonumber(inner:match("cellw=(%d+)")),
 					cell_height = tonumber(inner:match("cellh=(%d+)")),
@@ -120,13 +118,17 @@ local function find_links(buf)
 	return found
 end
 
--- Links alone on lines next to each other go together, and every other link stands on its own.
+-- Links to images alone on lines next to each other go together, and every other link stands on
+-- its own.
 local function group_links(links)
 	local groups = {}
 	local at = 1
 	while at <= #links do
 		local group = { links[at] }
-		while links[at].alone and links[at].blank == 0 and links[at + 1] and links[at + 1].alone and links[at + 1].row == links[at].row + 1 do
+		local function joins(link, next_link)
+			return not link.gallery and not next_link.gallery and link.alone and link.blank == 0 and next_link.alone and next_link.row == link.row + 1
+		end
+		while links[at + 1] and joins(links[at], links[at + 1]) do
 			at = at + 1
 			table.insert(group, links[at])
 		end
@@ -247,33 +249,9 @@ local function scaled(path, options)
 	return nil
 end
 
--- The lines of hashes under a gallery: on each row from after to last, a hash in every cell an image
--- of the gallery covers, and spaces in the gaps.
-local function gallery_hashes(options, after, last, textwidth)
-	local lines = {}
-	for row = after + 1, last do
-		local cells = {}
-		local width = 0
-		for _, option in ipairs(options) do
-			if row >= option.at[1] and row <= option.at[1] + option.max_height - 1 then
-				for column = option.at[2], math.min(option.at[2] + option.max_width, textwidth) - 1 do
-					cells[column] = true
-					width = math.max(width, column + 1)
-				end
-			end
-		end
-
-		local line = {}
-		for column = 0, width - 1 do
-			table.insert(line, cells[column] and "#" or " ")
-		end
-		table.insert(lines, table.concat(line))
-	end
-	return lines
-end
-
--- The lines under a gallery's last link that hold its hashes: lines of hashes, the empty lines between
--- its rows, and one blank line after. Before the first hashes, all the blank lines under it.
+-- The lines under the last link of a gallery written as links on lines next to each other that hold
+-- its hashes: lines of hashes, the empty lines between its rows, and one blank line after. Before
+-- the first hashes, all the blank lines under it.
 local function gallery_area(lines, blank)
 	if not (lines[1] and lines[1]:find("##")) then
 		return blank
@@ -293,48 +271,6 @@ local function gallery_area(lines, blank)
 		count = count + 1
 	end
 	return count
-end
-
-local function add_blank_lines(buf, after, count)
-	if count <= 0 or not vim.bo[buf].modifiable or require("config.core.helpbox").after_undo(buf) then
-		return
-	end
-
-	local blank = {}
-	for _ = 1, count do
-		table.insert(blank, "")
-	end
-	-- The lines join the undo step of the edit that made them needed.
-	pcall(vim.cmd.undojoin)
-	vim.api.nvim_buf_set_lines(buf, after, after, false, blank)
-	render(buf)
-end
-
--- Deletes the blank lines at the top of the area an image whose link is gone stood in. Where the
--- area still starts with text, such as a link that was edited rather than deleted, nothing goes.
-local function remove_area(buf, id)
-	if not vim.api.nvim_buf_is_valid(buf) then
-		return
-	end
-
-	local mark = vim.api.nvim_buf_get_extmark_by_id(buf, area_namespace, id, { details = true })
-	vim.api.nvim_buf_del_extmark(buf, area_namespace, id)
-	if not mark[1] or not vim.bo[buf].modifiable or require("config.core.helpbox").after_undo(buf) then
-		return
-	end
-
-	local lines = vim.api.nvim_buf_get_lines(buf, mark[1], mark[3].end_row + 1, false)
-	local count = 0
-	while lines[count + 1] and lines[count + 1]:match("^%s*$") do
-		count = count + 1
-	end
-	if count == 0 then
-		return
-	end
-
-	-- The lines go in the same undo step as the deleted link, so one undo brings both back.
-	pcall(vim.cmd.undojoin)
-	vim.api.nvim_buf_set_lines(buf, mark[1], mark[1] + count, false, {})
 end
 
 -- The width over the height, in cells, of the box that stands in for an image that cannot be read.
@@ -374,6 +310,7 @@ local function draw_missing(buf, link, options)
 	end
 end
 
+-- The options of an image whose link stands in a line of text, where snacks draws it.
 local function single_options(link, textwidth)
 	local cell = Snacks.image.terminal.size()
 	local limit = Snacks.image.config.doc
@@ -382,74 +319,13 @@ local function single_options(link, textwidth)
 
 	return {
 		pos = { link.row, link.first - 1 },
-		range = link.blank > 0 and { link.row, link.first - 1, link.row + link.blank, 0 } or { link.row, link.first - 1, link.row, link.last },
+		range = { link.row, link.first - 1, link.row, link.last },
 		inline = true,
-		conceal = link.alone,
+		conceal = false,
 		keep_lines = true,
-		center_width = link.alone and textwidth or nil,
 		max_width = width,
 		max_height = height,
 	}
-end
-
--- Lays a gallery out in rows, and returns the options of each image and the lines the gallery
--- covers below its first line. It returns nothing while the size of any image is still unknown.
-local function gallery_options(group, aspects, textwidth, top, limit)
-	local options = {}
-	local room = textwidth - 2 * margin
-	local row = top
-	for start = 1, #group, gallery_columns do
-		local count = math.min(gallery_columns, #group - start + 1)
-		local gaps = (count - 1) * gallery_gap
-		local total = 0
-		for at = start, start + count - 1 do
-			if not aspects[at] then
-				return nil, 0
-			end
-			total = total + aspects[at] * gallery_height
-		end
-
-		local height = gallery_height
-		if total + gaps > room then
-			height = math.max(1, math.floor(gallery_height * (room - gaps) / total))
-		end
-
-		local widths = {}
-		local used = gaps
-		for at = start, start + count - 1 do
-			widths[at] = math.max(1, math.floor(aspects[at] * height))
-			used = used + widths[at]
-		end
-
-		local column = margin + math.floor((room - used) / 2)
-		for at = start, start + count - 1 do
-			local link = group[at]
-			options[at] = {
-				pos = { link.row, link.first - 1 },
-				range = { link.row, link.first - 1, link.row, link.last },
-				inline = true,
-				conceal = false,
-				keep_lines = true,
-				at = { row, column, limit },
-				max_width = widths[at],
-				max_height = height,
-			}
-			column = column + widths[at] + gallery_gap
-		end
-		row = row + height + 1
-	end
-
-	return options, row - 2 - top
-end
-
-local function on_update(buf)
-	return function(placement)
-		vim.schedule(function()
-			if not placement.gallery and placement.link.alone then
-				add_blank_lines(buf, placement.link.row + placement.link.blank, placement:state().loc.height - placement.link.blank)
-			end
-		end)
-	end
 end
 
 -- Whether two sets of options draw an image the same way, wherever it stands.
@@ -515,9 +391,6 @@ local function fit(link, ratio, cell, textwidth)
 	return width, height, side
 end
 
--- Draws each image box: the image fits the block of hashes under its link, and the hashes and the link
--- are hidden. A block whose size does not match the image is resized, as a single image gets the
--- blank lines it needs. Returns whether an image size is still being read.
 -- A change worked out on one pass is written later, when its rows are still the rows of the
 -- buffer only if nothing changed the buffer in between, as another change worked out on the same
 -- pass. A change that finds the buffer changed is left to the pass that the other change brings.
@@ -525,9 +398,74 @@ local function unchanged_since(buf, tick)
 	return vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_changedtick(buf) == tick
 end
 
+-- The layout of a gallery file in the room of a textwidth, as helpgallery.layout gives it, and the
+-- paths of its images. An image that is missing or cannot be read takes the place of an empty box.
+-- Returns nothing while the size of an image is still being read, or for a gallery without images.
+local function gallery_layout(path, textwidth)
+	local gallery = require("config.core.helpgallery").read(path)
+	if not gallery or #gallery.images == 0 then
+		return nil, nil, false
+	end
+	local dir = vim.fs.dirname(path)
+	local aspects, paths, broken = {}, {}, {}
+	for index, name in ipairs(gallery.images) do
+		paths[index] = vim.fs.joinpath(dir, name)
+		local extension = name:match("%.(%w+)$") or ""
+		local stat = vim.uv.fs_stat(paths[index])
+		broken[index] = not stat or not readable(paths[index], extension, stat)
+		aspects[index] = broken[index] and missing_aspect or aspect(paths[index])
+	end
+	local layout = require("config.core.helpgallery").layout(gallery, aspects, textwidth - 2 * margin)
+	if not layout then
+		return nil, nil, true
+	end
+	return layout, { paths = paths, broken = broken, names = gallery.images }, false
+end
+
+-- Draws the image of a placement key with the given options over the hashes of a box, keeping the
+-- placement of the last pass when it shows the same image at the same size. Returns whether the
+-- image is still being measured or scaled.
+local function place_in_box(buf, old, new, key, path, options, image)
+	local placement = old[key]
+	local source = scaled(path, options)
+	if not source then
+		if placement then
+			new[key] = placement
+			old[key] = nil
+		end
+		return true
+	end
+	local same_image = placement and placement.source == source and placement.options.max_width == options.max_width and placement.options.max_height == options.max_height
+	if placement and not same_image then
+		close(buf, placement)
+		placement = nil
+	end
+	if not placement then
+		placement = Snacks.image.placement.new(buf, source, Snacks.config.merge({}, Snacks.image.config.doc, options))
+		placement.source = source
+	elseif not vim.deep_equal(placement.options, options) or not cells_in_place(buf, placement) then
+		-- The image the terminal holds is placed again where its hashes are now.
+		placement.opts = Snacks.config.merge({}, Snacks.image.config.doc, options)
+		placement._state = nil
+		placement:update()
+	end
+	placement.options = options
+	placement.link = { row = options.range[1] }
+	placement.image = image
+	-- A box keeps the lines it has, and adds none under its link.
+	placement.gallery = true
+	placement.box = true
+	new[key] = placement
+	old[key] = nil
+	return false
+end
+
+-- Draws each box: the image, or the images of a gallery, fit the block of hashes under the link,
+-- and the hashes and the link are hidden. A block whose size does not match is resized, as a single
+-- image gets the blank lines it needs. Returns whether a size is still being read.
 local function draw_boxes(buf, old, new, textwidth)
 	local helpbox = require("config.core.helpbox")
-	local lines, boxes = helpbox.snapshot(buf)
+	local _, boxes = helpbox.snapshot(buf)
 	local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
 	local cell = Snacks.image.terminal.size()
 	local waiting = false
@@ -536,19 +474,36 @@ local function draw_boxes(buf, old, new, textwidth)
 
 	for _, box in ipairs(boxes) do
 		local path = vim.fs.joinpath(dir, "assets", box.name)
-		local ratio = vim.uv.fs_stat(path) and aspect(path)
-		if ratio == nil then
-			waiting = vim.uv.fs_stat(path) ~= nil or waiting
-			goto next_box
+		-- The images to draw, each { path, row, col, width, height } in cells from the top left
+		-- cell of the box, and the size and side the box takes.
+		local images, width, height, side
+		if box.gallery then
+			local layout, files, measuring = gallery_layout(path, textwidth)
+			waiting = waiting or measuring
+			if not layout then
+				goto next_box
+			end
+			images = {}
+			for index, item in pairs(layout.items) do
+				images[index] = { path = files.paths[index], name = files.names[index], broken = files.broken[index], row = item.row, col = item.col, width = item.width, height = item.height }
+			end
+			width, height, side = layout.width, layout.height, "centre"
+		else
+			local ratio = vim.uv.fs_stat(path) and aspect(path)
+			if ratio == nil then
+				waiting = vim.uv.fs_stat(path) ~= nil or waiting
+				goto next_box
+			end
+			-- A box takes the size and the side its link gives, as when a word in the link is edited.
+			width, height, side = fit(box, ratio, cell, textwidth)
+			local image_rows = math.max(1, box.last - box.first + 1 - helpbox.spare_rows(box.side))
+			images = { { path = path, row = 0, col = 0, width = box.width, height = image_rows } }
 		end
 
-		-- A box takes the size and the side its link gives, as when a word in the link is edited.
-		local width, height, side = fit(box, ratio, cell, textwidth)
 		local rows = height + helpbox.spare_rows(side)
 		if not resize and (width ~= box.width or rows ~= box.last - box.first + 1 or side ~= box.side) then
 			resize = { box = box, width = width, height = rows, side = side }
 		end
-		local image_rows = math.max(1, box.last - box.first + 1 - helpbox.spare_rows(box.side))
 
 		local column = box.column
 		if box.side == "right" then
@@ -556,7 +511,7 @@ local function draw_boxes(buf, old, new, textwidth)
 		end
 		vim.api.nvim_buf_set_extmark(buf, namespace, box.link - 1, box.link_first, { end_col = box.link_last, conceal = "" })
 		-- The spaces over the hashes sit under every other mark, so the placeholder cells snacks writes
-		-- for the image are drawn over them, and only the hashes the image leaves uncovered are hidden.
+		-- for the images are drawn over them, and only the hashes the images leave uncovered are hidden.
 		for row = box.first, box.last do
 			vim.api.nvim_buf_set_extmark(buf, namespace, row - 1, column, {
 				virt_text = { { string.rep(" ", box.width) } },
@@ -565,49 +520,25 @@ local function draw_boxes(buf, old, new, textwidth)
 			})
 		end
 
-		local options = {
-			pos = { box.link, box.link_first },
-			range = { box.link, box.link_first, box.link, box.link_last },
-			inline = true,
-			conceal = false,
-			keep_lines = true,
-			at = { box.first, column, box.first + image_rows - 1 },
-			max_width = box.width,
-			max_height = image_rows,
-		}
-		-- A placement is found again by its image and how many boxes of that image come before it, so
-		-- it stays the same placement when lines above it come and go.
+		-- A placement is found again by its box, how many boxes of that file come before it and its
+		-- place in a gallery, so it stays the same placement when lines above it come and go.
 		seen[path] = (seen[path] or 0) + 1
-		local key = path .. "#box" .. seen[path]
-		local placement = old[key]
-		local source = scaled(path, options)
-		if source then
-			local same_image = placement and placement.source == source and placement.options.max_width == options.max_width and placement.options.max_height == options.max_height
-			if placement and not same_image then
-				close(buf, placement)
-				placement = nil
-			end
-			if not placement then
-				placement = Snacks.image.placement.new(buf, source, Snacks.config.merge({}, Snacks.image.config.doc, options))
-				placement.source = source
-			elseif not vim.deep_equal(placement.options, options) or not cells_in_place(buf, placement) then
-				-- The image the terminal holds is placed again where its hashes are now.
-				placement.opts = Snacks.config.merge({}, Snacks.image.config.doc, options)
-				placement._state = nil
-				placement:update()
-			end
-			placement.options = options
-			placement.link = { row = box.link }
-			-- A box keeps the lines it has, as an image of a gallery does.
-			placement.gallery = true
-			placement.box = true
-			new[key] = placement
-			old[key] = nil
-		else
-			waiting = true
-			if placement then
-				new[key] = placement
-				old[key] = nil
+		for index, image in pairs(images) do
+			local options = {
+				pos = { box.link, box.link_first },
+				range = { box.link, box.link_first, box.link, box.link_last },
+				inline = true,
+				conceal = false,
+				keep_lines = true,
+				at = { box.first + image.row, column + image.col, math.min(box.last, box.first + image.row + image.height - 1) },
+				max_width = image.width,
+				max_height = image.height,
+			}
+			if image.broken then
+				draw_missing(buf, { path = image.path }, options)
+			else
+				local key = path .. "#box" .. seen[path] .. ":" .. index
+				waiting = place_in_box(buf, old, new, key, image.path, options, image.name) or waiting
 			end
 		end
 
@@ -636,6 +567,47 @@ local function draw_boxes(buf, old, new, textwidth)
 	return waiting
 end
 
+-- Writes the images of links on lines next to each other to a gallery file, and puts one link to it
+-- in place of the links and the hashes under them. The file is named after the note, or after its
+-- directory for an index.txt, with a number. A file of that name that lists the same images is
+-- used again, as when the links come back with an undo.
+local function gather_gallery(buf, gather)
+	local note = vim.api.nvim_buf_get_name(buf)
+	local assets = vim.fs.joinpath(vim.fs.dirname(note), "assets")
+	local base = vim.fn.fnamemodify(note, ":t:r")
+	if base == "index" then
+		base = vim.fs.basename(vim.fs.dirname(note))
+	end
+
+	local rows, row = {}, {}
+	for _, link in ipairs(gather.links) do
+		table.insert(row, link.path:sub(#assets + 2))
+		if #row == converted_columns then
+			table.insert(rows, table.concat(row, " "))
+			row = {}
+		end
+	end
+	if #row > 0 then
+		table.insert(rows, table.concat(row, " "))
+	end
+
+	local name
+	for number = 1, math.huge do
+		name = ("%s-%d.gallery"):format(base, number)
+		local file = vim.fs.joinpath(assets, name)
+		if not vim.uv.fs_stat(file) then
+			vim.fn.writefile(rows, file)
+			break
+		elseif vim.deep_equal(vim.fn.readfile(file), rows) then
+			break
+		end
+	end
+	vim.api.nvim_buf_set_lines(buf, gather.first - 1, gather.last, false, { "|" .. name .. "|", "" })
+	-- The window of the note may not be the current one, where a change is drawn on the next
+	-- TextChanged.
+	render(buf)
+end
+
 -- A placement is kept from one pass to the next for as long as its image stays in the file, and is
 -- only moved when its link moves, so editing the text around an image leaves it on screen.
 function render(buf)
@@ -657,137 +629,90 @@ function render(buf)
 	laid_out_for[buf] = layout
 	local first_row, last_row = rows_in_reach(buf)
 	local waiting = false
-	local current = {}
-	local area_at = {}
-	for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, area_namespace, 0, -1, {})) do
-		area_at[mark[2]] = mark[1]
-	end
 
 	vim.api.nvim_buf_clear_namespace(buf, namespace, 0, -1)
 
-	-- An image alone on its line takes a centred block of hashes in place of the blank lines under it,
-	-- and is drawn as a box from then on. One image turns at a time, and the pass starts again.
+	-- An image or a gallery alone on its line takes a block of hashes in place of the blank lines
+	-- under it, and is drawn as a box from then on. Links to images on lines next to each other become
+	-- a gallery file and a link to it. One change is made at a time, and the pass starts again.
 	local convert = nil
-	local hashes_for = nil
+	local gather = nil
+	local helpbox = require("config.core.helpbox")
 
-	for _, whole in ipairs(group_links(find_links(buf))) do
-		local group = whole
-		local first = whole[1]
-		local last = whole[#whole]
-		if #group == 1 and first.broken then
-			goto next_group
-		end
-
-		if #group == 1 and first.alone then
-			local ratio = aspect(first.path)
-			if ratio == nil then
-				waiting = true
-			elseif not convert then
-				local link = { pixel_width = first.width, pixel_height = first.height, cell_width = first.cell_width, cell_height = first.cell_height, align = first.align }
-				local width, height, side = fit(link, ratio, cell, textwidth)
-				local rows = height + require("config.core.helpbox").spare_rows(side)
-				convert = { row = first.row, blank = first.blank, width = width, height = rows, side = side }
-			end
-			goto next_group
-		end
-
-		local keys = {}
-		local aspects = {}
-		for at, link in ipairs(group) do
-			if link.broken then
-				aspects[at] = missing_aspect
-			else
-				seen[link.path] = (seen[link.path] or 0) + 1
-				keys[at] = link.path .. "#" .. seen[link.path]
-				aspects[at] = aspect(link.path)
-			end
-		end
-
-		local gallery = #whole > 1
-		local options
-		if gallery then
-			local covered
-			options, covered = gallery_options(group, aspects, textwidth, first.row, last.row + last.blank)
-			if not options then
-				waiting = true
-			elseif not hashes_for then
-				local wanted = gallery_hashes(options, last.row, first.row + covered, textwidth)
-				table.insert(wanted, "")
+	for _, group in ipairs(group_links(find_links(buf))) do
+		local link = group[1]
+		if #group > 1 then
+			if not gather and vim.bo[buf].modifiable and not helpbox.after_undo(buf) then
+				local last = group[#group]
 				local under = vim.api.nvim_buf_get_lines(buf, last.row, last.row + last.blank, false)
-				local count = gallery_area(under, last.blank)
-				if not vim.deep_equal(vim.list_slice(under, 1, count), wanted) then
-					hashes_for = { after = last.row, count = count, lines = wanted }
-				end
-				-- The spaces over the hashes sit under the cells snacks writes for the images, so only
-				-- the hashes an image leaves uncovered, as under an image a row shorter, are hidden.
-				for offset = 1, count do
-					if under[offset]:find("#") then
-						vim.api.nvim_buf_set_extmark(buf, namespace, last.row + offset - 1, 0, {
-							virt_text = { { string.rep(" ", #under[offset]) } },
-							virt_text_pos = "overlay",
-							priority = 1,
-						})
+				gather = { first = link.row, last = last.row + gallery_area(under, last.blank), links = group }
+			end
+			goto next_group
+		end
+		if link.broken or (link.gallery and not link.alone) then
+			goto next_group
+		end
+
+		if link.alone then
+			if not convert then
+				if link.gallery then
+					local layout, _, measuring = gallery_layout(link.path, textwidth)
+					waiting = waiting or measuring
+					if layout then
+						convert = { row = link.row, blank = link.blank, width = layout.width, height = layout.height, side = "centre" }
+					end
+				else
+					local ratio = aspect(link.path)
+					if ratio == nil then
+						waiting = true
+					else
+						local sizes = { pixel_width = link.width, pixel_height = link.height, cell_width = link.cell_width, cell_height = link.cell_height, align = link.align }
+						local width, height, side = fit(sizes, ratio, cell, textwidth)
+						convert = { row = link.row, blank = link.blank, width = width, height = height + helpbox.spare_rows(side), side = side }
 					end
 				end
 			end
-		else
-			options = { single_options(group[1], textwidth) }
+			goto next_group
 		end
 
-		if first.alone then
-			local id = area_at[first.row - 1]
-			id = vim.api.nvim_buf_set_extmark(buf, area_namespace, first.row - 1, 0, {
-				id = id,
-				end_row = last.row - 1 + last.blank,
-				end_col = 0,
-			})
-			current[id] = true
-		end
-
-		local in_reach = last.row + last.blank >= first_row and first.row <= last_row
-		-- An edit on the lines an image stands on, or on the line above or below them, can change
-		-- how it is drawn. An image away from the edit has only moved with the text, and so have its
-		-- marks.
-		local touched = edit ~= nil and edit.first <= last.row + last.blank and edit.last > first.row - 2
-		for at, link in ipairs(group) do
-			if gallery then
-				vim.api.nvim_buf_set_extmark(buf, namespace, link.row - 1, link.first - 1, { end_col = link.last, conceal = "" })
-			end
-			if link.broken then
-				if options then
-					draw_missing(buf, link, options[at])
-				end
-				goto next_link
-			end
-
-			local placement = old[keys[at]]
-			local source = in_reach and options and scaled(link.path, options[at])
+		do
+			-- An image in a line of text is drawn where its link is.
+			seen[link.path] = (seen[link.path] or 0) + 1
+			local key = link.path .. "#" .. seen[link.path]
+			local options = single_options(link, textwidth)
+			local in_reach = link.row >= first_row and link.row <= last_row
+			-- An edit on the line of the link, or on the line above or below it, can change how the
+			-- image is drawn. An image away from the edit has only moved with the text, and so have
+			-- its marks.
+			local touched = edit ~= nil and edit.first <= link.row and edit.last > link.row - 2
+			local placement = old[key]
+			local source = in_reach and scaled(link.path, options)
 			-- An image out of reach keeps its placement while its size stays the same, so it is
 			-- already drawn when it comes back into view.
-			if not in_reach and options and placement and placement.options.max_width == options[at].max_width and placement.options.max_height == options[at].max_height then
+			if not in_reach and placement and placement.options.max_width == options.max_width and placement.options.max_height == options.max_height then
 				source = placement.source
 			end
-			if in_reach and options and not source then
+			if in_reach and not source then
 				-- An image stays as it was drawn until the copy for its new size is ready.
 				waiting = true
 				if placement then
-					new[keys[at]] = placement
-					old[keys[at]] = nil
+					new[key] = placement
+					old[key] = nil
 				end
 			elseif source then
 				-- The terminal keeps the image it scaled for a placement, so a new size takes a new
 				-- placement.
-				if placement and (placement.source ~= source or placement.options.max_width ~= options[at].max_width or placement.options.max_height ~= options[at].max_height) then
+				if placement and (placement.source ~= source or placement.options.max_width ~= options.max_width or placement.options.max_height ~= options.max_height) then
 					close(buf, placement)
 					placement = nil
 				end
 				local moved_with_text = unchanged
 				if placement and not unchanged then
 					local anchor = vim.api.nvim_buf_get_extmark_by_id(buf, anchor_namespace, placement.anchor, {})
-					moved_with_text = anchor[1] == link.row - 1 and anchor[2] == link.first - 1 and same_shape(placement.options, options[at])
+					moved_with_text = anchor[1] == link.row - 1 and anchor[2] == link.first - 1 and same_shape(placement.options, options)
 				end
 				if not placement or touched or not moved_with_text then
-					local opts = Snacks.config.merge({}, Snacks.image.config.doc, options[at], { on_update = on_update(buf) })
+					local opts = Snacks.config.merge({}, Snacks.image.config.doc, options)
 					if not placement then
 						placement = Snacks.image.placement.new(buf, source, opts)
 						placement.source = source
@@ -798,16 +723,13 @@ function render(buf)
 					end
 					placement.anchor = vim.api.nvim_buf_set_extmark(buf, anchor_namespace, link.row - 1, link.first - 1, { id = placement.anchor })
 				else
-					placement.opts.pos, placement.opts.range, placement.opts.at = options[at].pos, options[at].range, options[at].at
+					placement.opts.pos, placement.opts.range, placement.opts.at = options.pos, options.range, options.at
 				end
 				placement.link = link
-				placement.options = options[at]
-				placement.gallery = gallery
-				new[keys[at]] = placement
-				old[keys[at]] = nil
+				placement.options = options
+				new[key] = placement
+				old[key] = nil
 			end
-
-			::next_link::
 		end
 
 		::next_group::
@@ -816,16 +738,16 @@ function render(buf)
 	waiting = draw_boxes(buf, old, new, textwidth) or waiting
 
 	local tick = vim.api.nvim_buf_get_changedtick(buf)
-	if hashes_for then
+	if gather then
 		vim.schedule(function()
 			if unchanged_since(buf, tick) then
-				vim.api.nvim_buf_set_lines(buf, hashes_for.after, hashes_for.after + hashes_for.count, false, hashes_for.lines)
+				gather_gallery(buf, gather)
 			end
 		end)
 	elseif convert then
 		vim.schedule(function()
 			if unchanged_since(buf, tick) then
-				require("config.core.helpbox").convert(buf, convert.row, convert.blank, convert.width, convert.height, convert.side)
+				helpbox.convert(buf, convert.row, convert.blank, convert.width, convert.height, convert.side)
 			end
 		end)
 	end
@@ -835,14 +757,6 @@ function render(buf)
 	end
 
 	placed[buf] = new
-
-	for _, id in pairs(area_at) do
-		if not current[id] then
-			vim.schedule(function()
-				remove_area(buf, id)
-			end)
-		end
-	end
 
 
 	-- A gallery is laid out once the size of every image in it has been read.
@@ -881,15 +795,16 @@ local function link_of(placement)
 	local range = options and options.range
 	if range and range[3] == range[1] then
 		local top = options.at and options.at[1] or range[1]
-		return { row = range[1], first = range[2], last = range[4] - 1, gallery = placement.gallery and not placement.box or false, top = top }
+		return { row = range[1], first = range[2], last = range[4] - 1, gallery = placement.image ~= nil, image = placement.image, top = top }
 	end
 end
 
--- The link of an image of a buffer: { row, first, last, gallery, top }, with the row counted from
--- one and first and last the columns of its two bars, counted from zero. Top is the row, counted
--- from one, where the image starts. With a column, the link of the image drawn on that cell of
--- the row, the column counted from zero from the first column of the window's text. Without one,
--- the link on the row.
+-- The link of an image of a buffer: { row, first, last, gallery, image, top }, with the row counted
+-- from one and first and last the columns of its two bars, counted from zero. For an image of a
+-- gallery, gallery is true and image names the image, as the link names the gallery. Top is the
+-- row, counted from one, where the image starts. With a column, the link of the image drawn on
+-- that cell of the row, the column counted from zero from the first column of the window's text.
+-- Without one, the link on the row.
 function M.link_at(buf, row, col)
 	if col then
 		local placement = placement_on_cell(buf, row, col)
@@ -964,6 +879,20 @@ function M.setup()
 						render(buf)
 					end)
 				)
+			end
+		end,
+	})
+
+	-- A gallery file saved is drawn again in every note that links to it.
+	vim.api.nvim_create_autocmd("BufWritePost", {
+		pattern = "*.gallery",
+		group = group,
+		callback = function(event)
+			local link = "|" .. vim.fs.basename(event.match) .. "|"
+			for buf in pairs(attached) do
+				if vim.api.nvim_buf_is_valid(buf) and table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"):find(link, 1, true) then
+					render(buf)
+				end
 			end
 		end,
 	})

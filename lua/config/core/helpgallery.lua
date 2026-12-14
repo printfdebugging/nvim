@@ -1,0 +1,106 @@
+-- A gallery of a help file: a file in the assets directory whose name ends in .gallery, linked
+-- from the help file like an image, as |castles.gallery|. Each line of the file is a row of the
+-- gallery, and names its images, in the same directory, with spaces between them:
+--
+--    castle1.png cave.png ashrama.png
+--    court.png cat.png cellh=12
+--
+-- The images of a row are of one height, each as wide as that height makes it. A row is 10 cells
+-- high, or as high as a word cellh=N on its line says, and a row too wide for the room is made
+-- lower. Empty lines are skipped. The gallery is drawn over a block of hashes under its link, as a
+-- single image in the middle is.
+
+local M = {}
+
+-- The height of a row in cells when its line does not set one, and the empty columns between the
+-- images of a row.
+M.ROW_HEIGHT = 10
+M.GAP = 2
+
+-- The files read so far, each kept until its time or size on disk changes.
+local read_files = {}
+
+-- The rows of a gallery file, or nil when the file cannot be read: { rows, images }, where each row
+-- is { height, first, last } with first and last the indexes of its images in images, the names
+-- of every image in order.
+function M.read(path)
+	local stat = vim.uv.fs_stat(path)
+	if not stat then
+		return nil
+	end
+	local stamp = ("%d.%d:%d"):format(stat.mtime.sec, stat.mtime.nsec, stat.size)
+	local known = read_files[path]
+	if known and known.stamp == stamp then
+		return known.gallery
+	end
+
+	local gallery = { rows = {}, images = {} }
+	for _, line in ipairs(vim.fn.readfile(path)) do
+		local row = { height = M.ROW_HEIGHT, first = #gallery.images + 1 }
+		for word in line:gmatch("%S+") do
+			local height = word:match("^cellh=(%d+)$")
+			if height then
+				row.height = math.max(1, tonumber(height))
+			else
+				table.insert(gallery.images, word)
+			end
+		end
+		row.last = #gallery.images
+		if row.last >= row.first then
+			table.insert(gallery.rows, row)
+		end
+	end
+	read_files[path] = { stamp = stamp, gallery = gallery }
+	return gallery
+end
+
+-- Lays a gallery out in the given columns of room. Aspects holds the width over the height of each
+-- image, in cells. Returns { width, height, items }, the size of the block in cells and, for each
+-- image, { row, col, width, height }, with row and col counted from zero from the block's top left
+-- cell. The rows of images have an empty row between them, and each row stands in the middle of
+-- the block. With exact, the widths and columns keep their fractions of a cell, for a page that
+-- draws in pixels; else they are whole cells. Returns nil when an aspect is not known.
+function M.layout(gallery, aspects, room, exact)
+	local function whole(value)
+		return exact and value or math.floor(value)
+	end
+
+	local laid = {}
+	local width, top = 0, 0
+	for _, row in ipairs(gallery.rows) do
+		local gaps = (row.last - row.first) * M.GAP
+		local total = 0
+		for index = row.first, row.last do
+			if not aspects[index] then
+				return nil
+			end
+			total = total + aspects[index] * row.height
+		end
+
+		local height = row.height
+		if total + gaps > room then
+			height = math.max(1, math.floor(row.height * (room - gaps) / total))
+		end
+		local line = { top = top, height = height, items = {}, used = gaps }
+		for index = row.first, row.last do
+			local item_width = math.max(1, whole(aspects[index] * height))
+			table.insert(line.items, { index = index, width = item_width })
+			line.used = line.used + item_width
+		end
+		width = math.max(width, line.used)
+		table.insert(laid, line)
+		top = top + height + 1
+	end
+
+	local items = {}
+	for _, line in ipairs(laid) do
+		local col = whole((width - line.used) / 2)
+		for _, item in ipairs(line.items) do
+			items[item.index] = { row = line.top, col = col, width = item.width, height = line.height }
+			col = col + item.width + M.GAP
+		end
+	end
+	return { width = exact and width or math.ceil(width), height = math.max(1, top - 1), items = items }
+end
+
+return M

@@ -12,7 +12,8 @@
 
 local M = {}
 
-local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true, avif = true, svg = true }
+-- The files a box is drawn for: images, and galleries, which helpgallery describes.
+local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true, avif = true, svg = true, gallery = true }
 
 -- Records a box's size and side, below with the other box records.
 local remember
@@ -139,10 +140,10 @@ function M.find(lines, textwidth)
 		local alone = first and (line:sub(1, first - 1) .. line:sub(last + 1)):match("^%s*$")
 		local name = alone and inner:match("^(%S+)")
 		local extension = name and name:match("%.(%w+)$")
-		-- The links of a gallery stand on lines next to each other, and the hashes under the last one
-		-- belong to the gallery.
+		-- The links of a gallery written before galleries had files of their own stand on lines next
+		-- to each other, and the hashes under the last one belong to that gallery.
 		local above = lines[row - 1]
-		local in_gallery = above and above:match("^%s*|[^|%s]+%.%a+[^|]*|%s*$") ~= nil
+		local in_gallery = extension ~= "gallery" and above and above:match("^%s*|[^|%s]+%.%a+[^|]*|%s*$") ~= nil
 		local side, width, column
 		if lines[row + 1] and not in_gallery then
 			side, width, column = hashes_of(lines[row + 1], textwidth)
@@ -165,6 +166,7 @@ function M.find(lines, textwidth)
 				width = width,
 				column = column,
 				name = name,
+				gallery = extension:lower() == "gallery",
 				link_first = first - 1,
 				link_last = last,
 				pixel_width = tonumber(inner:match("%swidth=(%d+)")),
@@ -1241,12 +1243,13 @@ function M.click()
 	if not buf or vim.bo[buf].filetype ~= "help" then
 		return false
 	end
-	-- The image drawn on the cell, and else the image whose box or link the cell is on.
+	-- The image drawn on the cell, and else the image whose box or link the cell is on. An image of
+	-- a gallery is named by its placement, as the link names the gallery.
 	local path
 	local link = require("config.core.helpimages").link_at(buf, row, screen_col)
 	if link then
 		local line = vim.api.nvim_buf_get_lines(buf, link.row - 1, link.row, false)[1] or ""
-		local name = line:sub(link.first + 2, link.last):match("^(%S+)")
+		local name = link.image or line:sub(link.first + 2, link.last):match("^(%S+)")
 		path = name and vim.fs.joinpath(vim.fs.dirname(vim.api.nvim_buf_get_name(buf)), "assets", name)
 	end
 	path = path or M.image_at(buf, row, col)

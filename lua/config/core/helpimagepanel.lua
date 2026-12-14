@@ -19,6 +19,9 @@
 -- move between the rows, h and l step the size or the side of the row, x clears it, Enter asks
 -- for a size, o opens the image, and q or Esc closes the panel. Each change is written to the link
 -- at once, so the image follows it while the panel stays open.
+--
+-- The panel of a gallery names the gallery and the image under the click, and opens either of
+-- them: the gallery file sets the rows and sizes, so the panel has no rows to change them.
 
 local M = {}
 
@@ -280,16 +283,27 @@ local function clear(kind)
 	write(link)
 end
 
-local function open_image()
+-- Opens a file of the assets directory of the note in a split, and closes the panel: the image,
+-- or with gallery the gallery file.
+local function open_file(gallery)
 	local link = read_link()
-	if not link then
+	local name = link and (gallery and link.name or panel.image or link.name)
+	if not name then
 		return
 	end
-	local path = vim.fs.joinpath(vim.fs.dirname(vim.api.nvim_buf_get_name(panel.note)), "assets", link.name)
+	local path = vim.fs.joinpath(vim.fs.dirname(vim.api.nvim_buf_get_name(panel.note)), "assets", name)
 	local note_win = panel.note_win
 	close()
 	vim.api.nvim_set_current_win(note_win)
 	require("config.core.helpbox").open_image(path)
+end
+
+local function open_image()
+	open_file(false)
+end
+
+local function open_gallery()
+	open_file(true)
 end
 
 -- A button: its text in a block with a space on each side, one clickable part. The chosen one and
@@ -354,7 +368,7 @@ end
 -- What the box of the image is: where it stands and how many cells it takes.
 local function describe(link)
 	if panel.gallery then
-		return "one of a gallery, which sets its size"
+		return "a gallery, whose file sets its rows and sizes"
 	end
 	local box = box_of_link()
 	if not box then
@@ -390,11 +404,22 @@ local function rows()
 		return line
 	end
 
-	add({ kind = "open" }, {
-		{ " " },
-		{ " image ", "HelpImagePanelTitle", open_image, "title" },
-		{ "  " .. link.name, "HelpImagePanelName", open_image, "title" },
-	})
+	if panel.gallery then
+		add({ kind = "open" }, {
+			{ " " },
+			{ " gallery ", "HelpImagePanelTitle", open_gallery, "title" },
+			{ "  " .. link.name, "HelpImagePanelName", open_gallery, "title" },
+		})
+		if panel.image then
+			add({ kind = "none" }, { { "  " .. panel.image, "HelpImagePanelName" } })
+		end
+	else
+		add({ kind = "open" }, {
+			{ " " },
+			{ " image ", "HelpImagePanelTitle", open_image, "title" },
+			{ "  " .. link.name, "HelpImagePanelName", open_image, "title" },
+		})
+	end
 	add({ kind = "none" }, { { "  " .. describe(link), "HelpImagePanelDim" } })
 	add({ kind = "none" }, { { "" } })
 
@@ -448,8 +473,8 @@ local function rows()
 		{ kind = "open" },
 		join(
 			{ { panel.cursor_row == open_index and ROW_MARK or " ", "HelpImagePanelKeyYellow" }, { " " } },
-			button("open image (o)", "open", open_image),
-			{ { "  " } },
+			(not panel.gallery or panel.image) and join(button("open image (o)", "open", open_image), { { "  " } }) or {},
+			panel.gallery and join(button("edit gallery (e)", "edit", open_gallery), { { "  " } }) or {},
 			button("close (q)", "close", function()
 				vim.schedule(close)
 			end)
@@ -600,6 +625,11 @@ local function set_keys(buf)
 		end)
 	)
 	map("o", open_image)
+	map("e", function()
+		if panel.gallery then
+			open_gallery()
+		end
+	end)
 	map("q", close)
 	map("<Esc>", close)
 
@@ -614,7 +644,10 @@ end
 
 -- Opens the panel of a link of a note beside its image, right of the text.
 local function open(note, note_win, link)
-	local row, gallery = link.row, link.gallery
+	local row = link.row
+	-- A gallery is known by its link, as K on the link row finds no image of it.
+	local line = vim.api.nvim_buf_get_lines(note, row - 1, row, false)[1] or ""
+	local gallery = link.gallery or line:sub(link.first + 2, link.last):match("^%S+%.gallery$") ~= nil
 	close()
 	set_highlights()
 	local buf = vim.api.nvim_create_buf(false, true)
@@ -624,6 +657,7 @@ local function open(note, note_win, link)
 		note_win = note_win,
 		row = row,
 		gallery = gallery,
+		image = link.image,
 		kinds = {},
 		clickables = {},
 		cursor_row = 1,
