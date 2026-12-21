@@ -273,12 +273,45 @@ local function is_prose(line)
 	return not (line:match("^vim:") or line:match("^%-%-%-") or line:find("~%s*$") or line:find("%*[^%s*]+%*%s*$") or line:match("^|[^|]+|%s*$"))
 end
 
+-- The first word of a list item, such as "-", "*" or "3.", when the text starts one. A marker alone
+-- is an item without text yet.
+local function list_marker(text)
+	local word = text:match("^(%S+)%s") or text:match("^(%S+)$")
+	if word and (word == "-" or word == "*" or word:match("^%d+[.)]$")) then
+		return word
+	end
+end
+
+-- Whether the last of the texts of a box's rows is in a list item: one of the texts above it, with
+-- no empty text between them, starts with a list marker.
+local function ends_in_item(texts)
+	for index = #texts, 1, -1 do
+		if texts[index] == "" then
+			return false
+		end
+		if list_marker(texts[index]) then
+			return true
+		end
+	end
+	return false
+end
+
 -- The lines under a box that carry on its last paragraph: text against the left edge, up to a blank
--- line or a line that is something other than prose.
-local function prose_under(lines, last)
+-- line or a line that is something other than prose. In a list item, the indented lines under its
+-- text carry on too, but for the lines of a literal block.
+local function prose_under(lines, last, in_item)
 	local rows = {}
 	local row = last + 1
-	while is_prose(lines[row]) do
+	while true do
+		local line = lines[row]
+		if is_prose(line) then
+			in_item = in_item or list_marker(line) ~= nil
+		else
+			local opens_literal = #rows > 0 and (lines[row - 1]:find("%s>%w*$") or lines[row - 1]:find("^>%w*$"))
+			if not (in_item and line and line:match("^%s+%S") and not line:find("##") and not opens_literal) then
+				break
+			end
+		end
 		table.insert(rows, row)
 		row = row + 1
 	end
@@ -289,7 +322,11 @@ local function continuation(lines, box)
 	if M.text_of(box, lines[box.last]) == "" then
 		return {}
 	end
-	return prose_under(lines, box.last)
+	local texts = {}
+	for row = box.first, box.last do
+		table.insert(texts, M.text_of(box, lines[row]))
+	end
+	return prose_under(lines, box.last, ends_in_item(texts))
 end
 
 -- Lays the text of a box out again: the texts of its rows, then the lines that carry on under it.
@@ -306,29 +343,35 @@ local function layout(box, texts, carried, textwidth, height, cursor_count, spli
 	local words = require("config.core.helpreflow").words
 	local room = M.room(box, textwidth)
 
+	-- Each paragraph is its list of words. A list item has its marker, and tight when it starts on
+	-- the line under the text above it, with no blank line between them. A line of text that does
+	-- not start an item carries on the item above it.
 	local paragraphs = {}
 	local leading = 0
 	local current = nil
-	for _, text in ipairs(texts) do
+	local function add(text)
 		if text == "" then
 			if not current and #paragraphs == 0 then
 				leading = leading + 1
 			end
 			current = nil
-		else
-			if not current then
-				current = {}
-				table.insert(paragraphs, current)
-			end
-			vim.list_extend(current, words(text))
+			return
 		end
-	end
-	if #carried > 0 then
-		if not current then
-			current = {}
+		local marker = list_marker(text)
+		if marker or not current then
+			current = { marker = marker, tight = marker ~= nil and current ~= nil }
 			table.insert(paragraphs, current)
 		end
-		vim.list_extend(current, words(table.concat(carried, " ")))
+		vim.list_extend(current, words(text))
+	end
+	for _, text in ipairs(texts) do
+		add(text)
+	end
+	for _, line in ipairs(carried) do
+		local text = vim.trim(line)
+		if text ~= "" then
+			add(text)
+		end
 	end
 
 	-- A split breaks the paragraph that holds the cursor in two, at the cursor's letter.
@@ -337,7 +380,13 @@ local function layout(box, texts, carried, textwidth, height, cursor_count, spli
 		local seen = 0
 		for index, paragraph in ipairs(paragraphs) do
 			local letters = #table.concat(paragraph):gsub("%s", "")
-			if split <= seen + letters then
+			if split <= seen + letters and paragraph.marker and #paragraph == 1 then
+				-- A split in a list item without text ends the list: the item becomes an empty
+				-- paragraph after a blank line.
+				paragraphs[index] = { "" }
+				split_index = index
+				break
+			elseif split <= seen + letters then
 				local before, after, count = {}, {}, seen
 				for _, word in ipairs(paragraph) do
 					local size = #word:gsub("%s", "")
@@ -351,8 +400,18 @@ local function layout(box, texts, carried, textwidth, height, cursor_count, spli
 					end
 					count = count + size
 				end
+				before.marker, before.tight = paragraph.marker, paragraph.tight
 				paragraphs[index] = before
-				if row_end and #after > 0 then
+				if paragraph.marker and split >= seen + #paragraph.marker then
+					-- A split after the marker of a list item starts the next item, with the next number
+					-- in a numbered list.
+					local marker = paragraph.marker:gsub("^%d+", function(number)
+						return tostring(tonumber(number) + 1)
+					end)
+					table.insert(after, 1, marker)
+					after.marker, after.tight = marker, true
+					table.insert(paragraphs, index + 1, after)
+				elseif row_end and #after > 0 then
 					table.insert(paragraphs, index + 1, after)
 					table.insert(paragraphs, index + 1, { "" })
 				else
@@ -369,7 +428,8 @@ local function layout(box, texts, carried, textwidth, height, cursor_count, spli
 		end
 	end
 
-	-- The row each paragraph starts on: in the box as { "box", n }, under it as { "under", n }.
+	-- The row each paragraph starts on: in the box as { "box", n }, under it as { "under", n }, and
+	-- the column its text starts at after a list marker.
 	local rows, under, starts = {}, {}, {}
 	local function emit(text)
 		if #rows < height then
@@ -383,23 +443,43 @@ local function layout(box, texts, carried, textwidth, height, cursor_count, spli
 		emit("")
 	end
 	for index, paragraph in ipairs(paragraphs) do
-		if index > 1 then
+		if index > 1 and not paragraph.tight then
 			emit("")
 		end
-		starts[index] = #rows < height and { "box", #rows + 1 } or { "under", #under + 1 }
-		local line = ""
+		-- The lines of a list item after its first stand under its text, after the marker.
+		local hang = paragraph.marker and width_of(paragraph.marker) + 1 or 0
+		local row_start = #rows < height and { "box", #rows + 1 } or { "under", #under + 1 }
+		starts[index] = { row_start[1], row_start[2], hang }
+
+		local prefix, line, used = "", {}, 0
+		local function flush()
+			emit(prefix .. table.concat(line, " "))
+			prefix = string.rep(" ", hang)
+		end
 		for _, word in ipairs(paragraph) do
 			local limit = #rows < height and room or textwidth
-			if line == "" then
-				line = word
-			elseif width_of(line) + 1 + width_of(word) <= limit then
-				line = line .. " " .. word
+			local size = width_of(word)
+			if #line == 0 then
+				line, used = { word }, #prefix + size
+			elseif used + 1 + size <= limit then
+				table.insert(line, word)
+				used = used + 1 + size
+			elseif list_marker(word .. " ") and #line > 1 then
+				-- A word that reads as a list marker takes the word in front of it to the next line,
+				-- so that line goes on with the text rather than starting a list item.
+				local previous = table.remove(line)
+				flush()
+				line, used = { previous, word }, #prefix + width_of(previous) + 1 + size
 			else
-				emit(line)
-				line = word
+				flush()
+				line, used = { word }, #prefix + size
 			end
 		end
-		emit(line)
+		-- An item without text keeps the space after its marker, so the text typed there follows it.
+		if #paragraph == 1 and paragraph.marker then
+			line[1] = line[1] .. " "
+		end
+		flush()
 	end
 	while #rows < height do
 		table.insert(rows, "")
@@ -516,9 +596,9 @@ function M.relayout(buf, row, options)
 			if M.text_of(laid_box, new_lines[index]) == "" then
 				new_lines[index] = string.rep("#", laid_box.width) .. M.GAP
 			end
-			new_cursor = { row, laid_box.width + #M.GAP }
+			new_cursor = { row, laid_box.width + #M.GAP + start[3] }
 		else
-			new_cursor = { row, 0 }
+			new_cursor = { row, start[3] }
 		end
 	end
 
@@ -713,7 +793,7 @@ local function repair(buf, lines, link, last, record, textwidth)
 			table.remove(texts)
 		end
 		if texts[#texts] and texts[#texts] ~= "" then
-			carried_rows = prose_under(lines, last)
+			carried_rows = prose_under(lines, last, ends_in_item(texts))
 		end
 		for _, row in ipairs(carried_rows) do
 			table.insert(under, lines[row])
