@@ -8,6 +8,134 @@
   let page = null;
   let loading = 0;
 
+  // An image opens over the page a third wider than the text column, or as wide as the window
+  // lets it be, and shows the image file at its full resolution. It grows out of its place on the
+  // page and goes back there when it closes.
+  let viewer = null;
+  const viewerMotion = 250;
+
+  // The part of an image element the picture covers: the element keeps the picture's shape inside
+  // its cells with object-fit contain, so the picture is centred in it.
+  function pictureRect(image) {
+    const box = image.getBoundingClientRect();
+    const ratio = image.naturalWidth / image.naturalHeight;
+    const width = Math.min(box.width, box.height * ratio);
+    const height = width / ratio;
+    return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height };
+  }
+
+  // Where the picture stands in the viewer, centred above its caption.
+  function viewerRect(image, captionHeight) {
+    const margin = Math.min(window.innerWidth, window.innerHeight) * 0.04;
+    const column = document.getElementById("view").getBoundingClientRect().width;
+    const ratio = image.naturalWidth / image.naturalHeight;
+    let width = Math.min((column * 4) / 3, window.innerWidth - 2 * margin);
+    let height = width / ratio;
+    const room = window.innerHeight - 2 * margin - captionHeight;
+    if (height > room) {
+      height = room;
+      width = height * ratio;
+    }
+    const left = (window.innerWidth - width) / 2;
+    const top = (window.innerHeight - height - captionHeight) / 2;
+    return { left, top, width, height };
+  }
+
+  // The transform that draws the picture, placed at rect "to", over rect "from".
+  const lift = (from, to) => `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width})`;
+
+  const motion = () => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : viewerMotion);
+
+  function placeViewer() {
+    const rect = viewerRect(viewer.image, viewer.caption.offsetHeight);
+    Object.assign(viewer.picture.style, {
+      left: `${rect.left}px`,
+      top: `${rect.top}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+    });
+    Object.assign(viewer.caption.style, { left: "0", right: "0", top: `${rect.top + rect.height}px` });
+    return rect;
+  }
+
+  function openImage(image) {
+    if (viewer || !image.naturalWidth) {
+      return;
+    }
+    const element = document.createElement("div");
+    element.id = "viewer";
+    const backdrop = document.createElement("div");
+    backdrop.className = "backdrop";
+    const picture = document.createElement("img");
+    picture.src = image.currentSrc || image.src;
+    picture.alt = image.alt;
+    const caption = document.createElement("div");
+    caption.className = "caption";
+    caption.textContent = `${image.alt}  ${image.naturalWidth}x${image.naturalHeight}`;
+    element.append(backdrop, picture, caption);
+    document.body.appendChild(element);
+    viewer = { element, backdrop, picture, caption, image };
+
+    const rect = placeViewer();
+    const duration = motion();
+    const easing = "cubic-bezier(0.2, 0, 0, 1)";
+    picture.animate([{ transform: lift(pictureRect(image), rect) }, { transform: "none" }], { duration, easing });
+    backdrop.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing });
+    caption.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing });
+    image.style.visibility = "hidden";
+
+    element.addEventListener("click", () => closeImage(true));
+    element.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
+  }
+
+  // Closing with animate sends the picture back to its place on the page. Without it the viewer
+  // goes at once, as when another page takes the place of this one.
+  function closeImage(animate) {
+    if (!viewer || viewer.closing) {
+      return;
+    }
+    const { element, backdrop, picture, caption, image } = viewer;
+    viewer.closing = true;
+    const finish = () => {
+      element.remove();
+      image.style.visibility = "";
+      viewer = null;
+    };
+    const duration = animate && image.isConnected ? motion() : 0;
+    if (duration === 0) {
+      finish();
+      return;
+    }
+    const to = picture.getBoundingClientRect();
+    const easing = "cubic-bezier(0.3, 0, 0.8, 0.15)";
+    const options = { duration: duration * 0.8, easing, fill: "forwards" };
+    backdrop.animate([{ opacity: 1 }, { opacity: 0 }], options);
+    caption.animate([{ opacity: 1 }, { opacity: 0 }], options);
+    picture.animate([{ transform: "none" }, { transform: lift(pictureRect(image), to) }], options).finished.then(finish, finish);
+  }
+
+  // While the viewer is open the keys are its own: Escape, q, Enter and the space bar close it,
+  // and the page under it does not move. Keys with a modifier go on to the browser, for zoom.
+  window.addEventListener("keydown", (event) => {
+    if (!viewer) {
+      return;
+    }
+    event.stopImmediatePropagation();
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    if (["Escape", "q", "Enter", " "].includes(event.key)) {
+      closeImage(true);
+    }
+  }, true);
+
+  window.addEventListener("resize", () => {
+    if (viewer && !viewer.closing) {
+      placeViewer();
+    }
+  });
+
   function start(signal) {
     const buffer = document.getElementById("buffer");
     const root = buffer.dataset.root;
@@ -630,7 +758,8 @@
       }
     }, { signal });
 
-    // A click puts the cursor on the cell under the pointer, and a click on a link follows it.
+    // A click puts the cursor on the cell under the pointer, a click on a link follows it, and a
+    // click on an image opens it in the viewer.
     buffer.addEventListener("click", (event) => {
       const box = buffer.getBoundingClientRect();
       const width = cursor.getBoundingClientRect().width || lineHeight() / 2.33;
@@ -638,6 +767,10 @@
       const c = Math.floor((event.clientX - box.left) / width);
       if (window.getSelection().toString() === "") {
         moveTo(r, c);
+      }
+      if (event.target.classList.contains("image")) {
+        openImage(event.target);
+        return;
       }
       const anchor = event.target.closest("a");
       if (!anchor) {
@@ -785,6 +918,7 @@
       history.pushState(null, "", url);
     }
     page.abort.abort();
+    closeImage(false);
     document.title = next.title;
     document.documentElement.style.cssText = next.documentElement.style.cssText;
     document.head.querySelectorAll(headTags).forEach((element) => element.remove());

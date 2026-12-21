@@ -82,6 +82,39 @@ body {
   position: absolute;
   object-fit: contain;
   object-position: center;
+  cursor: zoom-in;
+}
+
+/* The image viewer covers the window. help.js places the image and its caption on it in pixels. */
+#viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  cursor: zoom-out;
+  touch-action: none;
+}
+
+#viewer .backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg) 75%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+#viewer img {
+  position: fixed;
+  transform-origin: 0 0;
+  outline: 1px solid var(--nontext);
+  box-shadow: 0 1.5em 4em rgb(0 0 0 / 0.55);
+}
+
+#viewer .caption {
+  position: fixed;
+  padding-top: 0.5em;
+  color: var(--nontext);
+  white-space: pre;
+  text-align: center;
 }
 
 #cursor,
