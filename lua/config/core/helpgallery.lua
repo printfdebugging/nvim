@@ -32,9 +32,9 @@ end
 -- The files read so far, each kept until its time or size on disk changes.
 local read_files = {}
 
--- The rows of a gallery file, or nil when the file cannot be read: { rows, images }, where each row
--- is { height, first, last } with first and last the indexes of its images in images, the names
--- of every image in order.
+-- The rows of a gallery file, or nil when the file cannot be read: { rows, images, height }, where
+-- each row is { height, first, last } with first and last the indexes of its images in images, the
+-- names of every image in order, and height is the one a line holding only cellh=N sets, if any.
 function M.read(path)
 	local stat = vim.uv.fs_stat(path)
 	if not stat then
@@ -63,6 +63,7 @@ function M.read(path)
 			table.insert(gallery.rows, row)
 		elseif row.height then
 			row_height = row.height
+			gallery.height = row.height
 		end
 	end
 	for _, row in ipairs(gallery.rows) do
@@ -70,6 +71,22 @@ function M.read(path)
 	end
 	read_files[path] = { stamp = stamp, gallery = gallery }
 	return gallery
+end
+
+-- Sets the height of the rows of a gallery file that set none of their own, as a line holding only
+-- cellh=N at the top of the file. Without a height the line is taken out, and the rows are
+-- ROW_HEIGHT high.
+function M.set_height(path, height)
+	local lines = {}
+	for _, line in ipairs(vim.fn.readfile(path)) do
+		if not line:match("^%s*cellh=%d+%s*$") then
+			table.insert(lines, line)
+		end
+	end
+	if height then
+		table.insert(lines, 1, "cellh=" .. height)
+	end
+	vim.fn.writefile(lines, path)
 end
 
 -- Lays a gallery out in the given columns of room. Aspects holds the width over the height of each

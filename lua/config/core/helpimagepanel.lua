@@ -21,7 +21,9 @@
 -- at once, so the image follows it while the panel stays open.
 --
 -- The panel of a gallery names the gallery and the image under the click, and opens either of
--- them: the gallery file sets the rows and sizes, so the panel has no rows to change them.
+-- them. It has two rows: the side of the whole gallery, a word in its link as for an image, and
+-- cellh, the height of every row of images, which the panel writes to the gallery file. A row of
+-- the file that sets a height of its own keeps it, and is changed in the file.
 
 local M = {}
 
@@ -39,6 +41,8 @@ local sizes = {
 	{ key = "height", step = 10, unit = "pixels", accent = "Green" },
 }
 local size_keys = { cellw = true, cellh = true, width = true, height = true }
+-- The one size of a gallery: the height of its rows, kept in the gallery file.
+local gallery_sizes = { { key = "cellh", step = 1, unit = "rows", accent = "Cyan" } }
 local sides = { "left", "center", "right" }
 local KEY_WIDTH = 9
 
@@ -160,17 +164,16 @@ end
 
 local redraw
 
--- Writes the link back into the note, from the note's own window, so the boxes and the images of
--- the note follow the change as they follow an edit there.
-local function write(link)
-	local _, first, last = read_link()
-	if not first then
-		close()
-		return
-	end
-	local text = compose(link)
+-- The path of the gallery file of the panel's link.
+local function gallery_path(link)
+	return vim.fs.joinpath(vim.fs.dirname(vim.api.nvim_buf_get_name(panel.note)), "assets", link.name)
+end
+
+-- Draws the note and the panel again after a change, from the note's own window, so the boxes and
+-- the images of the note follow it as they follow an edit there.
+local function refresh(change)
 	vim.api.nvim_win_call(panel.note_win, function()
-		vim.api.nvim_buf_set_text(panel.note, panel.row - 1, first, panel.row - 1, last - 1, { text })
+		change()
 		vim.api.nvim_exec_autocmds("TextChanged", { buffer = panel.note })
 	end)
 	redraw()
@@ -182,8 +185,46 @@ local function write(link)
 	end, 50)
 end
 
--- The size a step starts from when the link gives none: the size of the box as it is drawn.
+-- Writes the link back into the note.
+local function write(link)
+	local _, first, last = read_link()
+	if not first then
+		close()
+		return
+	end
+	refresh(function()
+		vim.api.nvim_buf_set_text(panel.note, panel.row - 1, first, panel.row - 1, last - 1, { compose(link) })
+	end)
+end
+
+-- The value of a size of the panel: from the gallery file for a gallery, else from the link.
+local function size_value(link, key)
+	if panel.gallery then
+		local gallery = require("config.core.helpgallery").read(gallery_path(link))
+		return gallery and gallery.height
+	end
+	return link[key]
+end
+
+-- Gives a size a new value, or with nil takes it out: into the gallery file for a gallery, else
+-- into the link.
+local function set_size(link, key, value)
+	if panel.gallery then
+		refresh(function()
+			require("config.core.helpgallery").set_height(gallery_path(link), value)
+		end)
+		return
+	end
+	link[key] = value
+	write(link)
+end
+
+-- The size a step starts from when the link gives none: the size of the box as it is drawn, or for
+-- a gallery the height its rows take without one.
 local function drawn_size(key)
+	if panel.gallery then
+		return require("config.core.helpgallery").ROW_HEIGHT
+	end
 	local box = box_of_link()
 	if not box then
 		return nil
@@ -199,13 +240,13 @@ local function ask_size(key)
 	if not link then
 		return
 	end
-	vim.ui.input({ prompt = key .. ": ", default = link[key] and tostring(link[key]) or "" }, function(answer)
+	local value = size_value(link, key)
+	vim.ui.input({ prompt = key .. ": ", default = value and tostring(value) or "" }, function(answer)
 		if answer == nil or not panel then
 			return
 		end
 		local number = tonumber(answer)
-		link[key] = number and number >= 1 and math.floor(number) or nil
-		write(link)
+		set_size(link, key, number and number >= 1 and math.floor(number) or nil)
 	end)
 end
 
@@ -214,7 +255,7 @@ local function step_size(key, direction)
 	if not link then
 		return
 	end
-	local value = link[key] or drawn_size(key)
+	local value = size_value(link, key) or drawn_size(key)
 	if not value then
 		ask_size(key)
 		return
@@ -225,8 +266,7 @@ local function step_size(key, direction)
 			step = size.step
 		end
 	end
-	link[key] = math.max(1, value + direction * step)
-	write(link)
+	set_size(link, key, math.max(1, value + direction * step))
 end
 
 -- The side the image stands on now, as its link names it, or as its box is drawn without a word.
@@ -240,7 +280,8 @@ local function current_side(link)
 	end
 end
 
--- A side that an image takes without a word in its link is written as no word.
+-- A side that an image takes without a word in its link is written as no word. A gallery without
+-- one stands in the middle.
 local function choose_side(side)
 	local link = read_link()
 	if not link then
@@ -248,7 +289,7 @@ local function choose_side(side)
 	end
 	local helpbox = require("config.core.helpbox")
 	local sized = helpbox.sized({ cell_width = link.cellw, cell_height = link.cellh, pixel_width = link.width, pixel_height = link.height })
-	local plain = sized and "left" or "center"
+	local plain = (sized and not panel.gallery) and "left" or "center"
 	link.side = side ~= plain and side or nil
 	write(link)
 end
@@ -274,13 +315,11 @@ local function clear(kind)
 		return
 	end
 	if kind.kind == "size" then
-		link[kind.key] = nil
+		set_size(link, kind.key, nil)
 	elseif kind.kind == "side" then
 		link.side = nil
-	else
-		return
+		write(link)
 	end
-	write(link)
 end
 
 -- Opens a file of the assets directory of the note in a split, and closes the panel: the image,
@@ -365,11 +404,8 @@ local function key_cell(row_index, key, accent)
 	}
 end
 
--- What the box of the image is: where it stands and how many cells it takes.
+-- What the box of the image or the gallery is: where it stands and how many cells it takes.
 local function describe(link)
-	if panel.gallery then
-		return "a gallery, whose file sets its rows and sizes"
-	end
 	local box = box_of_link()
 	if not box then
 		return "drawn where its link is"
@@ -380,7 +416,8 @@ local function describe(link)
 		right = "beside the text, on the right",
 		centre = "on a line of its own",
 	}
-	return ("%s, %d x %d cells"):format(where[box.side] or link.side or "", box.width, rows)
+	local kind = panel.gallery and "a gallery " or ""
+	return ("%s%s, %d x %d cells"):format(kind, where[box.side] or link.side or "", box.width, rows)
 end
 
 -- The rows of the panel, each a list of chunks { text, highlight, action, id }, and the kind of each
@@ -423,7 +460,7 @@ local function rows()
 	add({ kind = "none" }, { { "  " .. describe(link), "HelpImagePanelDim" } })
 	add({ kind = "none" }, { { "" } })
 
-	if not panel.gallery then
+	do
 		local index = #lines + 1
 		local side_kind = { kind = "side" }
 		local chosen = current_side(link)
@@ -450,10 +487,10 @@ local function rows()
 		end
 		add(side_kind, line)
 
-		for _, size in ipairs(sizes) do
+		for _, size in ipairs(panel.gallery and gallery_sizes or sizes) do
 			index = #lines + 1
 			local size_kind = { kind = "size", key = size.key }
-			local value = link[size.key]
+			local value = size_value(link, size.key)
 			local line = join(key_cell(index, size.key, size.accent), stepper(size.key, value, size.accent), { { "  " .. size.unit .. string.rep(" ", 8 - #size.unit), "HelpImagePanelDim" } })
 			if value then
 				vim.list_extend(
@@ -480,7 +517,7 @@ local function rows()
 			end)
 		)
 	)
-	local hint = panel.gallery and "" or "  j k move   h l step   x clear   enter edit"
+	local hint = "  j k move   h l step   x clear   enter edit"
 	add({ kind = "none" }, { { hint, "HelpImagePanelDim" } })
 	return lines, kinds
 end
