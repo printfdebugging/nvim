@@ -757,6 +757,7 @@ local page_template = [[
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="darkreader-lock">
 <title>%s</title>
 %s
 <link rel="stylesheet" href="%shelp.css">
