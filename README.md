@@ -8,7 +8,7 @@
 - see https://printfdebugging.in
 - create a vimhelp notes directory, run `:Publish` and publish the `build` folder
 
-![website-notes-screenshot](assets/website-notes-screenshot.png)
+![publish-screenshot](assets/publish-screenshot.png)
 
 # :yt
 - a feed-less youtube client
