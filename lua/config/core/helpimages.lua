@@ -192,31 +192,7 @@ end
 -- between sessions.
 local scaled_dir = vim.fs.joinpath(vim.fn.stdpath("cache"), "help-images")
 local scaling = {}
-local scale_queue = {}
-local scale_jobs = 0
-local max_scale_jobs = 3
-
-local function start_scaling()
-	while scale_jobs < max_scale_jobs and #scale_queue > 0 do
-		local job = table.remove(scale_queue, 1)
-		scale_jobs = scale_jobs + 1
-		local partial = job.target .. ".part"
-		-- The copy is marked 96 hashes per inch, so it is drawn at its pixel size times the
-		-- terminal scale, which is never smaller than the cells it was scaled for.
-		vim.system({ "magick", job.file .. "[0]", "-limit", "thread", "1", "-resize", job.size .. ">", "-units", "PixelsPerInch", "-density", "96", "png:" .. partial }, {}, function(result)
-			if result.code == 0 then
-				vim.uv.fs_rename(partial, job.target)
-			else
-				vim.uv.fs_unlink(partial)
-			end
-			vim.schedule(function()
-				scaling[job.target] = nil
-				scale_jobs = scale_jobs - 1
-				start_scaling()
-			end)
-		end)
-	end
-end
+local scale = require("config.core.magick").queue(3)
 
 -- Returns the file to draw an image from in the cells the options allow, or nothing while it is
 -- being measured or scaled.
@@ -243,8 +219,12 @@ local function scaled(path, options)
 	if not scaling[target] then
 		scaling[target] = true
 		vim.fn.mkdir(scaled_dir, "p")
-		table.insert(scale_queue, { file = path, size = width .. "x" .. height, target = target })
-		start_scaling()
+		-- The copy is marked 96 hashes per inch, so it is drawn at its pixel size times the terminal
+		-- scale, which is never smaller than the cells it was scaled for.
+		local args = { path .. "[0]", "-limit", "thread", "1", "-resize", width .. "x" .. height .. ">", "-units", "PixelsPerInch", "-density", "96" }
+		scale(args, "png", target, function()
+			scaling[target] = nil
+		end)
 	end
 	return nil
 end
