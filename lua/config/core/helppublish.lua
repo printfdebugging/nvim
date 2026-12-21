@@ -535,17 +535,24 @@ local function group_images(links)
 	return groups
 end
 
--- The images of a gallery, laid out by helpgallery in fractions of a cell, as placements from the
--- given row and column of its top left cell. Without a column the gallery stands in the middle of
--- the room, which starts at the margin.
-local function gallery_placements(placements, gallery, dir, row, col, room)
+-- The images of a gallery, laid out by helpgallery in fractions of a cell on a side, as placements
+-- from the given row and column of its top left cell. A gallery on the right ends at the textwidth,
+-- as its hashes do. Without a column the gallery stands in the middle of the room, which starts at
+-- the margin.
+local function gallery_placements(placements, gallery, dir, row, col, textwidth, side)
 	local aspects, links = {}, {}
 	for index, name in ipairs(gallery.images) do
 		links[index] = { name = name, path = vim.fs.joinpath(dir, name) }
 		aspects[index] = aspect(links[index].path)
 	end
-	local layout = require("config.core.helpgallery").layout(gallery, aspects, room, true)
-	col = col or margin + (room - layout.width) / 2
+	local helpgallery = require("config.core.helpgallery")
+	local room = helpgallery.room(textwidth, side, margin)
+	local layout = helpgallery.layout(gallery, aspects, room, true, side)
+	if side == "right" then
+		col = textwidth - layout.width
+	else
+		col = col or margin + (room - layout.width) / 2
+	end
 	for index, item in pairs(layout.items) do
 		table.insert(placements, { link = links[index], row = row + item.row, col = col + item.col, width = item.width, height = item.height })
 	end
@@ -575,7 +582,7 @@ local function layout_images(groups, lines, textwidth)
 		local box = #group == 1 and first.alone and boxes[first.row]
 		local gallery = box and box.gallery and require("config.core.helpgallery").read(first.path)
 		if gallery then
-			gallery_placements(placements, gallery, vim.fs.dirname(first.path), box.first - 1, box.column, room)
+			gallery_placements(placements, gallery, vim.fs.dirname(first.path), box.first - 1, box.column, textwidth, box.side)
 			for covered_row = box.first - 1, box.last - 1 do
 				covered_rows[covered_row] = true
 			end
@@ -613,7 +620,7 @@ local function layout_images(groups, lines, textwidth)
 				end
 				gallery.rows[#gallery.rows].last = at
 			end
-			local layout = gallery_placements(placements, gallery, vim.fs.dirname(first.path), first.row, nil, room)
+			local layout = gallery_placements(placements, gallery, vim.fs.dirname(first.path), first.row, nil, textwidth, "centre")
 
 			for covered_row = first.row, last.row + last.blank do
 				covered_rows[covered_row] = true

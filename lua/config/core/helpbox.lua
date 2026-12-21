@@ -231,17 +231,23 @@ function M.side_for(link, width, textwidth)
 	if link.align then
 		return link.align
 	end
-	if M.sized(link) and width <= textwidth - #M.GAP - 10 then
+	if M.sized(link) and width <= M.widest("left", textwidth) then
 		return "left"
 	end
 	return "centre"
+end
+
+-- The widest a box on a side may be: the textwidth in the middle, and on the left or the right all
+-- but the gap and ten columns for the text beside it.
+function M.widest(side, textwidth)
+	return side == "centre" and textwidth or (textwidth - #M.GAP - 10)
 end
 
 -- The size of a box in cells for an image of the given aspect, the width of its cells over their
 -- height. cellw and cellh win over width and height, which are pixels; both keep the aspect.
 -- An image without a size takes default_width columns.
 function M.size(box, aspect, cell, textwidth, default_width)
-	local most = box.side == "centre" and textwidth or (textwidth - #M.GAP - 10)
+	local most = M.widest(box.side, textwidth)
 	local width = box.cell_width or (box.pixel_width and math.ceil(box.pixel_width / cell.width))
 	local height = box.cell_height or (box.pixel_height and math.ceil(box.pixel_height / cell.height))
 	if not width and not height then

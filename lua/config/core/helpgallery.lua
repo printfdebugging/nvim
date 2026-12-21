@@ -10,7 +10,8 @@
 -- a word cellh=N on its line says. A row without one is as high as a line holding only cellh=N
 -- says, anywhere in the file, or 10 cells. A row too wide for the room is made lower. Empty lines
 -- are skipped. The gallery is drawn over a block of hashes under its link, as a single image in
--- the middle is.
+-- the middle is. A word left or right in the link, as |castles.gallery left|, stands the whole
+-- gallery on that side with text beside it, as it does for an image.
 
 local M = {}
 
@@ -18,6 +19,15 @@ local M = {}
 -- images of a row.
 M.ROW_HEIGHT = 10
 M.GAP = 2
+
+-- The columns of a textwidth a gallery may take on a side: all but the margins in the middle, and
+-- on the left or the right as many as a box with text beside it.
+function M.room(textwidth, side, margin)
+	if side == "left" or side == "right" then
+		return require("config.core.helpbox").widest(side, textwidth)
+	end
+	return textwidth - 2 * margin
+end
 
 -- The files read so far, each kept until its time or size on disk changes.
 local read_files = {}
@@ -66,9 +76,10 @@ end
 -- image, in cells. Returns { width, height, items }, the size of the block in cells and, for each
 -- image, { row, col, width, height }, with row and col counted from zero from the block's top left
 -- cell. The rows of images have an empty row between them, and each row stands in the middle of
--- the block. With exact, the widths and columns keep their fractions of a cell, for a page that
--- draws in pixels; else they are whole cells. Returns nil when an aspect is not known.
-function M.layout(gallery, aspects, room, exact)
+-- the block, or at its left or right edge for a side of "left" or "right". With exact, the widths
+-- and columns keep their fractions of a cell, for a page that draws in pixels; else they are whole
+-- cells. Returns nil when an aspect is not known.
+function M.layout(gallery, aspects, room, exact, side)
 	local function whole(value)
 		return exact and value or math.floor(value)
 	end
@@ -102,7 +113,8 @@ function M.layout(gallery, aspects, room, exact)
 
 	local items = {}
 	for _, line in ipairs(laid) do
-		local col = whole((width - line.used) / 2)
+		local spare = width - line.used
+		local col = side == "left" and 0 or side == "right" and spare or whole(spare / 2)
 		for _, item in ipairs(line.items) do
 			items[item.index] = { row = line.top, col = col, width = item.width, height = line.height }
 			col = col + item.width + M.GAP

@@ -378,10 +378,11 @@ local function unchanged_since(buf, tick)
 	return vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_changedtick(buf) == tick
 end
 
--- The layout of a gallery file in the room of a textwidth, as helpgallery.layout gives it, and the
--- paths of its images. An image that is missing or cannot be read takes the place of an empty box.
--- Returns nothing while the size of an image is still being read, or for a gallery without images.
-local function gallery_layout(path, textwidth)
+-- The layout of a gallery file in the room of a textwidth on a side, as helpgallery.layout gives
+-- it, and the paths of its images. An image that is missing or cannot be read takes the place of an
+-- empty box. Returns nothing while the size of an image is still being read, or for a gallery
+-- without images.
+local function gallery_layout(path, textwidth, side)
 	local gallery = require("config.core.helpgallery").read(path)
 	if not gallery or #gallery.images == 0 then
 		return nil, nil, false
@@ -395,7 +396,8 @@ local function gallery_layout(path, textwidth)
 		broken[index] = not stat or not readable(paths[index], extension, stat)
 		aspects[index] = broken[index] and missing_aspect or aspect(paths[index])
 	end
-	local layout = require("config.core.helpgallery").layout(gallery, aspects, textwidth - 2 * margin)
+	local helpgallery = require("config.core.helpgallery")
+	local layout = helpgallery.layout(gallery, aspects, helpgallery.room(textwidth, side, margin), false, side)
 	if not layout then
 		return nil, nil, true
 	end
@@ -458,7 +460,8 @@ local function draw_boxes(buf, old, new, textwidth)
 		-- cell of the box, and the size and side the box takes.
 		local images, width, height, side
 		if box.gallery then
-			local layout, files, measuring = gallery_layout(path, textwidth)
+			side = box.align or "centre"
+			local layout, files, measuring = gallery_layout(path, textwidth, side)
 			waiting = waiting or measuring
 			if not layout then
 				goto next_box
@@ -467,7 +470,7 @@ local function draw_boxes(buf, old, new, textwidth)
 			for index, item in pairs(layout.items) do
 				images[index] = { path = files.paths[index], name = files.names[index], broken = files.broken[index], row = item.row, col = item.col, width = item.width, height = item.height }
 			end
-			width, height, side = layout.width, layout.height, "centre"
+			width, height = layout.width, layout.height
 		else
 			local ratio = vim.uv.fs_stat(path) and aspect(path)
 			if ratio == nil then
@@ -636,10 +639,11 @@ function render(buf)
 		if link.alone then
 			if not convert then
 				if link.gallery then
-					local layout, _, measuring = gallery_layout(link.path, textwidth)
+					local side = link.align or "centre"
+					local layout, _, measuring = gallery_layout(link.path, textwidth, side)
 					waiting = waiting or measuring
 					if layout then
-						convert = { row = link.row, blank = link.blank, width = layout.width, height = layout.height, side = "centre" }
+						convert = { row = link.row, blank = link.blank, width = layout.width, height = layout.height + helpbox.spare_rows(side), side = side }
 					end
 				else
 					local ratio = aspect(link.path)
