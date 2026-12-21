@@ -2,13 +2,15 @@
 -- from the help file like an image, as |castles.gallery|. Each line of the file is a row of the
 -- gallery, and names its images, in the same directory, with spaces between them:
 --
+--    cellh=8
 --    castle1.png cave.png ashrama.png
 --    court.png cat.png cellh=12
 --
--- The images of a row are of one height, each as wide as that height makes it. A row is 10 cells
--- high, or as high as a word cellh=N on its line says, and a row too wide for the room is made
--- lower. Empty lines are skipped. The gallery is drawn over a block of hashes under its link, as a
--- single image in the middle is.
+-- The images of a row are of one height, each as wide as that height makes it. A row is as high as
+-- a word cellh=N on its line says. A row without one is as high as a line holding only cellh=N
+-- says, anywhere in the file, or 10 cells. A row too wide for the room is made lower. Empty lines
+-- are skipped. The gallery is drawn over a block of hashes under its link, as a single image in
+-- the middle is.
 
 local M = {}
 
@@ -35,8 +37,9 @@ function M.read(path)
 	end
 
 	local gallery = { rows = {}, images = {} }
+	local row_height = M.ROW_HEIGHT
 	for _, line in ipairs(vim.fn.readfile(path)) do
-		local row = { height = M.ROW_HEIGHT, first = #gallery.images + 1 }
+		local row = { first = #gallery.images + 1 }
 		for word in line:gmatch("%S+") do
 			local height = word:match("^cellh=(%d+)$")
 			if height then
@@ -48,7 +51,12 @@ function M.read(path)
 		row.last = #gallery.images
 		if row.last >= row.first then
 			table.insert(gallery.rows, row)
+		elseif row.height then
+			row_height = row.height
 		end
+	end
+	for _, row in ipairs(gallery.rows) do
+		row.height = row.height or row_height
 	end
 	read_files[path] = { stamp = stamp, gallery = gallery }
 	return gallery
