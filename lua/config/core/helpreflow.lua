@@ -82,6 +82,13 @@ local function wrap(first_prefix, rest_prefix, tokens, width)
 		if at == 1 then
 			table.insert(line, token)
 			used = used + size
+		elseif used + 1 + size > width and list_marker(token .. " ") and #line > 2 then
+			-- A word that reads as a list marker takes the word in front of it to the next line, so
+			-- that line goes on with the text rather than starting a list item.
+			local previous = table.remove(line):sub(2)
+			table.insert(lines, table.concat(line))
+			line = { rest_prefix, previous, " " .. token }
+			used = rest_width + display_width(previous) + 1 + size
 		elseif used + 1 + size > width then
 			table.insert(lines, table.concat(line))
 			line = { rest_prefix, token }
