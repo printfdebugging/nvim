@@ -58,8 +58,17 @@
     return rect;
   }
 
+  // An image the browser is still loading opens once it is loaded. The page may draw the image
+  // from a small copy: the viewer shows that copy at once and then the image file, data-full, when
+  // it has arrived and is decoded.
   function openImage(image) {
-    if (viewer || !image.naturalWidth) {
+    if (viewer) {
+      return;
+    }
+    if (!image.naturalWidth) {
+      if (!image.complete) {
+        image.addEventListener("load", () => openImage(image), { once: true });
+      }
       return;
     }
     const element = document.createElement("div");
@@ -71,7 +80,7 @@
     picture.alt = image.alt;
     const caption = document.createElement("div");
     caption.className = "caption";
-    caption.textContent = `${image.alt}  ${image.naturalWidth}x${image.naturalHeight}`;
+    caption.textContent = `${image.alt}  ${image.dataset.size || `${image.naturalWidth}x${image.naturalHeight}`}`;
     element.append(backdrop, picture, caption);
     document.body.appendChild(element);
     viewer = { element, backdrop, picture, caption, image };
@@ -83,6 +92,16 @@
     backdrop.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing });
     caption.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing });
     image.style.visibility = "hidden";
+
+    if (image.dataset.full) {
+      const full = new Image();
+      full.src = image.dataset.full;
+      full.decode().then(() => {
+        if (viewer && viewer.picture === picture) {
+          picture.src = full.src;
+        }
+      }, () => {});
+    }
 
     element.addEventListener("click", () => closeImage(true));
     element.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });

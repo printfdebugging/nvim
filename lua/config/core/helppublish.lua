@@ -864,7 +864,73 @@ local function links_html(config, up)
 	return '<span id="links">' .. home .. separator .. table.concat(items) .. "</span>"
 end
 
-local function render(note, tags, palette, out, config)
+-- The widest a cell gets on the page, in CSS pixels: help.css sets the font size to at most
+-- 18.75px, and a character of a monospace font is 0.6 of it wide. A small copy of an image has two
+-- pixels for each CSS pixel of its cells at that size, as a screen with a scale of 2 shows them.
+local page_cell_width = 18.75 * 0.6
+local small_copy_scale = 2
+
+-- Formats whose small copy would lose what they are: an SVG draws at any size, and a GIF may move.
+local keep_whole = { svg = true, gif = true, ico = true }
+
+local small_copies_writing = {}
+local write_small_copy = nil
+
+-- The page draws an image from a WebP copy scaled down to the pixels of its cells, in the folder
+-- small under the note's assets, and opens the image file itself in its viewer. Returns the copy's
+-- path under assets and the image's size, or nothing when the image is drawn from its own file: an
+-- image that is already that small, one in a format in keep_whole, or any image without magick.
+-- A copy newer than its image is kept from the last publish, and the others are written in the
+-- background, counted in progress.
+local function small_copy(placement, dir, progress)
+	local link = placement.link
+	local extension = (link.name:match("%.(%w+)$") or ""):lower()
+	if keep_whole[extension] or vim.fn.executable("magick") == 0 then
+		return nil
+	end
+
+	local width, height = image_size(link.path)
+	local pixels = page_cell_width * small_copy_scale
+	local box_width = math.ceil(placement.width * pixels)
+	local box_height = math.ceil(placement.height * pixels * cell.height / cell.width)
+	if not width or not height or (width <= box_width and height <= box_height) then
+		return nil
+	end
+
+	local name = ("small/%s-%dx%d.webp"):format(link.name, box_width, box_height)
+	local target = vim.fs.joinpath(dir, name)
+	local copy = vim.uv.fs_stat(target)
+	if (not copy or copy.mtime.sec < vim.uv.fs_stat(link.path).mtime.sec) and not small_copies_writing[target] then
+		small_copies_writing[target] = true
+		progress.started = progress.started + 1
+		write_small_copy = write_small_copy or require("config.core.magick").queue(vim.uv.available_parallelism())
+		vim.fn.mkdir(vim.fs.dirname(target), "p")
+		-- The copy is turned upright as the image's orientation tag says, as the browser shows the
+		-- image, and has its tags taken out.
+		local args = { link.path .. "[0]", "-limit", "thread", "1", "-auto-orient", "-resize", box_width .. "x" .. box_height .. ">", "-strip", "-quality", "82" }
+		write_small_copy(args, "webp", target, function(written)
+			small_copies_writing[target] = nil
+			progress.done(written, link.name)
+		end)
+	end
+	return name, width, height
+end
+
+-- Deletes the small copies in a note's assets that its page no longer draws. A copy still being
+-- written has a name of its own until it is complete, and stays.
+local function remove_small_copies(dir, kept)
+	local small = vim.fs.joinpath(dir, "small")
+	if vim.fn.isdirectory(small) == 0 then
+		return
+	end
+	for name, kind in vim.fs.dir(small) do
+		if kind == "file" and not kept["small/" .. name] and not name:match("%.part$") then
+			vim.uv.fs_unlink(vim.fs.joinpath(small, name))
+		end
+	end
+end
+
+local function render(note, tags, palette, out, config, progress)
 	local view = note.view
 	local buf = view.buf
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
@@ -1053,11 +1119,26 @@ local function render(note, tags, palette, out, config)
 		table.insert(html, cells_html(cells, palette))
 	end
 
+	-- An image loads as the window comes near it, and is decoded without holding up the page.
+	local assets_dir = vim.fs.joinpath(out, note.rel, "assets")
+	local kept = {}
 	for _, p in ipairs(placements) do
 		local style = ("top: calc(%d * var(--lh)); left: %.3fch; width: %.3fch; height: calc(%d * var(--lh))"):format(p.row, p.col, p.width, p.height)
-		local src = "assets/" .. url_escape(p.link.name)
-		table.insert(html, ('<img class="image" src="%s" alt="%s" style="%s">'):format(html_escape(src), html_escape(p.link.name), style))
+		local file = "assets/" .. url_escape(p.link.name)
+		local small, width, height = small_copy(p, assets_dir, progress)
+		local attributes = ('src="%s"'):format(html_escape(file))
+		if small then
+			kept[small] = true
+			local src = "assets/" .. url_escape(small)
+			-- A small copy that cannot be loaded gives way to the image file. The handler is on the
+			-- tag, so it is there however early the copy fails.
+			local fallback = "this.onerror = null; this.src = this.dataset.full"
+			attributes = ('src="%s" data-full="%s" data-size="%dx%d" onerror="%s"'):format(html_escape(src), html_escape(file), width, height, fallback)
+		end
+		local image = '<img class="image" %s alt="%s" loading="lazy" decoding="async" style="%s">'
+		table.insert(html, image:format(attributes, html_escape(p.link.name), style))
 	end
+	remove_small_copies(assets_dir, kept)
 
 	local up = note.rel == "" and "" or string.rep("../", #vim.split(note.rel, "/"))
 	local name = note.rel == "" and "index.txt" or (note.rel .. "/index.txt")
@@ -1251,9 +1332,28 @@ function M.publish(root, out, options)
 		return 0
 	end
 
+	-- Small copies of images are written in the background, and a message says when the last one
+	-- is done. Their callbacks run after this function returns.
+	local progress = { started = 0, finished = 0, failed = {} }
+	function progress.done(written, name)
+		progress.finished = progress.finished + 1
+		if not written then
+			table.insert(progress.failed, name)
+		end
+		if progress.finished < progress.started then
+			return
+		end
+		if #progress.failed == 0 then
+			vim.notify(("Publish: %d small copies of images written"):format(progress.started))
+		else
+			local message = "Publish: %d small copies of images written, %d failed and their pages show the image files: %s"
+			vim.notify(message:format(progress.started - #progress.failed, #progress.failed, table.concat(progress.failed, ", ")), vim.log.levels.WARN)
+		end
+	end
+
 	local palette = new_palette()
 	for _, note in ipairs(public) do
-		render(note, tags, palette, out, config)
+		render(note, tags, palette, out, config, progress)
 		note.view.close()
 	end
 
@@ -1319,7 +1419,11 @@ function M.publish(root, out, options)
 	end
 
 	local skipped = #notes - #public
-	vim.notify(("Publish: %d pages written to %s, %d private notes left out"):format(#public, out, skipped))
+	local message = ("Publish: %d pages written to %s, %d private notes left out"):format(#public, out, skipped)
+	if progress.started > 0 then
+		message = message .. (", writing %d small copies of images in the background"):format(progress.started)
+	end
+	vim.notify(message)
 	return #public
 end
 
