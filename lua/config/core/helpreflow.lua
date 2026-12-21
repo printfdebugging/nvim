@@ -200,6 +200,44 @@ function M.reflow(buf)
 	end
 end
 
+-- The indent of a new line opened under the given row, counted from one. Under a list item, or a
+-- line that goes on under its text, the new line starts at the item's marker, so the next item
+-- stands beside it. Under any other line it takes that line's indent.
+function M.indent(row)
+	local own = vim.fn.indent(row)
+	for at = row, math.max(1, row - 100), -1 do
+		local line = vim.fn.getline(at)
+		if not line:find("%S") then
+			break
+		end
+		local marker = list_marker(line)
+		if marker then
+			if at == row or display_width(marker) == own then
+				return vim.fn.indent(at)
+			end
+			break
+		end
+		if vim.fn.indent(at) ~= own then
+			break
+		end
+	end
+	return own
+end
+
+-- Enter on a list item without text ends the list: the marker goes, and the cursor moves to a new
+-- line after a blank one, where the text that follows the list starts. Returns false on any other
+-- line.
+function M.end_empty_item()
+	local row = vim.api.nvim_win_get_cursor(0)[1]
+	local line = vim.api.nvim_get_current_line()
+	if not line:find("^%s*[-*]%s*$") and not line:find("^%s*%d+[.)]%s*$") then
+		return false
+	end
+	vim.api.nvim_buf_set_lines(0, row - 1, row, false, { "", "" })
+	vim.api.nvim_win_set_cursor(0, { row + 1, 0 })
+	return true
+end
+
 M.words = words
 
 return M

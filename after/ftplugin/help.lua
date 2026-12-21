@@ -16,6 +16,15 @@ for key, value in pairs(options) do
 	vim.opt_local[key] = value
 end
 
+-- A list item that wraps while it is typed goes on under its text, after the marker: "-", "*" or
+-- a number with "." or ")".
+vim.opt_local.formatoptions:append("n")
+vim.opt_local.formatlistpat = [[^\s*\([-*]\|\d\+[.)]\)\s\+]]
+-- A line opened under a list item starts at its marker. The indent is set on new lines alone, so
+-- typing a colon or a brace leaves the line where it is.
+vim.opt_local.indentexpr = "v:lua.require'config.core.helpreflow'.indent(v:lnum - 1)"
+vim.opt_local.indentkeys = "!^F,o,O"
+
 -- Text beside an image box stays wrapped in the room the box leaves while it is typed, and a click
 -- on an image opens its file in a split. Each key falls back to its usual action elsewhere.
 local helpbox = require("config.core.helpbox")
@@ -50,7 +59,9 @@ local function box_key(mode, lhs, handler)
 	end, { buffer = buf })
 end
 
-box_key("i", "<CR>", helpbox.enter)
+box_key("i", "<CR>", function()
+	return helpbox.enter() or require("config.core.helpreflow").end_empty_item()
+end)
 box_key("n", "o", helpbox.open_below)
 box_key("n", "O", helpbox.open_above)
 
