@@ -11,6 +11,7 @@ return {
 		image = {
 			enabled = true,
 			doc = {
+				enabled = false,
 				inline = true,
 				float = false,
 				max_width = 80,
