@@ -85,6 +85,19 @@ body {
   cursor: zoom-in;
 }
 
+/* An image with a link. The link takes the image's place on the page and the image fills it. */
+.image-link {
+  position: absolute;
+}
+
+.image-link img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+}
+
 /* The image viewer covers the window. help.js places the image and its caption on it in pixels. */
 #viewer {
   position: fixed;
@@ -113,7 +126,7 @@ body {
   position: fixed;
   padding-top: 0.5em;
   color: var(--nontext);
-  white-space: pre;
+  white-space: pre-wrap;
   text-align: center;
 }
 

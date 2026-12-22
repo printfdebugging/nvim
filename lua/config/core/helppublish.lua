@@ -5,6 +5,8 @@
 -- Each file is opened in a hidden window, so the page is drawn from what Neovim draws: the
 -- treesitter captures and extmarks, the concealed text, and the colors of the colorscheme.
 
+local attributes = require("config.core.helpattributes")
+
 local M = {}
 
 local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true, avif = true, svg = true, ico = true }
@@ -487,7 +489,8 @@ local function find_images(lines, dir, code_rows)
 			end
 			from = last + 1
 
-			local name = inner:match("^(%S+)")
+			local parsed = attributes.parse(inner)
+			local name = parsed.name
 			local extension = name and name:match("%.(%w+)$")
 			local gallery = extension ~= nil and extension:lower() == "gallery"
 			local path = extension and (formats[extension:lower()] or gallery) and vim.fs.joinpath(dir, "assets", name)
@@ -506,8 +509,9 @@ local function find_images(lines, dir, code_rows)
 					name = name,
 					path = path,
 					gallery = gallery,
-					width = tonumber(inner:match("width=(%d+)")),
-					height = tonumber(inner:match("height=(%d+)")),
+					fields = parsed.fields,
+					width = attributes.number(parsed.fields.width),
+					height = attributes.number(parsed.fields.height),
 				})
 			end
 		end
@@ -535,6 +539,12 @@ local function group_images(links)
 	return groups
 end
 
+-- The address a click on an image opens, if its link attribute gives one.
+local function image_href(link)
+	local href = link.fields.link
+	return href ~= "" and href or nil
+end
+
 -- The images of a gallery, laid out by helpgallery in fractions of a cell on a side, as placements
 -- from the given row and column of its top left cell. A gallery on the right ends at the textwidth,
 -- as its hashes do. Without a column the gallery stands in the middle of the room, which starts at
@@ -542,7 +552,7 @@ end
 local function gallery_placements(placements, gallery, dir, row, col, textwidth, side)
 	local aspects, links = {}, {}
 	for index, name in ipairs(gallery.images) do
-		links[index] = { name = name, path = vim.fs.joinpath(dir, name) }
+		links[index] = { name = name, path = vim.fs.joinpath(dir, name), fields = gallery.fields[index] }
 		aspects[index] = aspect(links[index].path)
 	end
 	local helpgallery = require("config.core.helpgallery")
@@ -612,9 +622,10 @@ local function layout_images(groups, lines, textwidth)
 				table.insert(inserts, { after = math.min(first.row + first.blank, first.row + height), count = height - first.blank })
 			end
 		elseif #group > 1 then
-			local gallery = { rows = {}, images = {} }
+			local gallery = { rows = {}, images = {}, fields = {} }
 			for at, link in ipairs(group) do
 				gallery.images[at] = link.name
+				gallery.fields[at] = link.fields
 				if (at - 1) % link_gallery_columns == 0 then
 					table.insert(gallery.rows, { height = require("config.core.helpgallery").ROW_HEIGHT, first = at })
 				end
@@ -700,6 +711,13 @@ local function chunk_cells(chunks, link)
 	return cells
 end
 
+-- The attributes of a link to an address. A link off the site opens in a new tab, so the site stays
+-- open.
+local function href_html(href)
+	local target = href:match("^https?://") and ' target="_blank" rel="noopener"' or ""
+	return 'href="' .. html_escape(href) .. '"' .. target
+end
+
 local function cells_html(cells, palette)
 	local out = {}
 	local open_link = nil
@@ -722,9 +740,7 @@ local function cells_html(cells, palette)
 					table.insert(out, "</a>")
 				end
 				if c.link then
-					-- A link off the site opens in a new tab, so the site stays open.
-					local target = c.link:match("^https?://") and ' target="_blank" rel="noopener"' or ""
-					table.insert(out, '<a href="' .. html_escape(c.link) .. '"' .. target .. ">")
+					table.insert(out, "<a " .. href_html(c.link) .. ">")
 				end
 				open_link = c.link
 			end
@@ -1024,10 +1040,13 @@ local function render(note, tags, palette, out, config, progress)
 				mark(link.row, byte).conceal = true
 			end
 		else
-			link_range(link.row, link.first, link.last, "assets/" .. url_escape(link.name))
+			link_range(link.row, link.first, link.last, image_href(link) or "assets/" .. url_escape(link.name))
 		end
 		-- A gallery is copied as its images.
 		local gallery = link.gallery and require("config.core.helpgallery").read(link.path)
+		if gallery then
+			require("config.core.helpgallery").warn(link.path)
+		end
 		for _, name in ipairs(gallery and gallery.images or { link.name }) do
 			local target = vim.fs.joinpath(out, note.rel, "assets", name)
 			vim.fn.mkdir(vim.fs.dirname(target), "p")
@@ -1134,17 +1153,28 @@ local function render(note, tags, palette, out, config, progress)
 		local style = ("top: calc(%d * var(--lh)); left: %.3fch; width: %.3fch; height: calc(%d * var(--lh))"):format(p.row, p.col, p.width, p.height)
 		local file = "assets/" .. url_escape(p.link.name)
 		local small, width, height = small_copy(p, assets_dir, progress)
-		local attributes = ('src="%s"'):format(html_escape(file))
+		local source = ('src="%s"'):format(html_escape(file))
 		if small then
 			kept[small] = true
 			local src = "assets/" .. url_escape(small)
 			-- A small copy that cannot be loaded gives way to the image file. The handler is on the
 			-- tag, so it is there however early the copy fails.
 			local fallback = "this.onerror = null; this.src = this.dataset.full"
-			attributes = ('src="%s" data-full="%s" data-size="%dx%d" onerror="%s"'):format(html_escape(src), html_escape(file), width, height, fallback)
+			source = ('src="%s" data-full="%s" data-size="%dx%d" onerror="%s"'):format(html_escape(src), html_escape(file), width, height, fallback)
 		end
-		local image = '<img class="image" %s alt="%s" loading="lazy" decoding="async" style="%s">'
-		table.insert(html, image:format(attributes, html_escape(p.link.name), style))
+		-- An image with a link is a link to it, with its caption as a tooltip. Any other image opens in
+		-- the viewer, with its caption under it.
+		local alt, caption = html_escape(p.link.fields.alt or p.link.name), p.link.fields.caption
+		local href = image_href(p.link)
+		if href then
+			local title = caption and (' title="%s"'):format(html_escape(caption)) or ""
+			local image = '<a class="image-link" %s%s style="%s"><img %s alt="%s" loading="lazy" decoding="async"></a>'
+			table.insert(html, image:format(href_html(href), title, style, source, alt))
+		else
+			local data = caption and (' data-caption="%s"'):format(html_escape(caption)) or ""
+			local image = '<img class="image" %s%s alt="%s" loading="lazy" decoding="async" style="%s">'
+			table.insert(html, image:format(source, data, alt, style))
+		end
 	end
 	remove_small_copies(assets_dir, kept)
 

@@ -25,6 +25,8 @@
 -- cellh, the height of every row of images, which the panel writes to the gallery file. A row of
 -- the file that sets a height of its own keeps it, and is changed in the file.
 
+local attributes = require("config.core.helpattributes")
+
 local M = {}
 
 local namespace = vim.api.nvim_create_namespace("help_image_panel")
@@ -97,24 +99,22 @@ end
 -- The parts of a link's text: the image name, its sizes, its side word and any other words, which
 -- are kept as they are.
 local function parse(inner)
-	local link = { words = {} }
-	for word in inner:gmatch("%S+") do
-		local key, value = word:match("^(%a+)=(%d+)$")
-		if not link.name then
-			link.name = word
-		elseif key and size_keys[key] then
-			link[key] = tonumber(value)
-		elseif vim.list_contains(sides, word) then
-			link.side = word
+	local parsed = attributes.parse(inner)
+	local link = { name = parsed.name, words = {} }
+	for _, token in ipairs(parsed.tokens) do
+		if size_keys[token.key] and token.value:match("^%d+$") then
+			link[token.key] = tonumber(token.value)
+		elseif not token.key and vim.list_contains(sides, token.value) then
+			link.side = token.value
 		else
-			table.insert(link.words, word)
+			table.insert(link.words, token.raw)
 		end
 	end
 	return link
 end
 
 local function compose(link)
-	local words = { link.name }
+	local words = { attributes.quote(link.name) }
 	for _, size in ipairs(sizes) do
 		if link[size.key] then
 			table.insert(words, size.key .. "=" .. link[size.key])

@@ -13,6 +13,8 @@
 --
 -- Only the images within a screen of the lines on view are drawn.
 
+local attributes = require("config.core.helpattributes")
+
 local M = {}
 
 local formats = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true, avif = true, heic = true, tiff = true, tif = true, svg = true, ico = true }
@@ -83,7 +85,8 @@ local function find_links(buf)
 			end
 			from = last + 1
 
-			local name = inner:match("^(%S+)")
+			local parsed = attributes.parse(inner)
+			local name = parsed.name
 			local extension = name and name:match("%.(%w+)$")
 			local gallery = extension ~= nil and extension:lower() == "gallery"
 			local path = extension and (formats[extension:lower()] or gallery) and vim.fs.joinpath(dir, "assets", name)
@@ -105,10 +108,11 @@ local function find_links(buf)
 					path = path,
 					gallery = gallery,
 					broken = not gallery and not readable(path, extension, stats[path]),
-					width = tonumber(inner:match("width=(%d+)")),
-					cell_width = tonumber(inner:match("cellw=(%d+)")),
-					cell_height = tonumber(inner:match("cellh=(%d+)")),
-					height = tonumber(inner:match("height=(%d+)")),
+					fields = parsed.fields,
+					width = attributes.number(parsed.fields.width),
+					cell_width = attributes.number(parsed.fields.cellw),
+					cell_height = attributes.number(parsed.fields.cellh),
+					height = attributes.number(parsed.fields.height),
 					align = require("config.core.helpbox").asked_side(inner),
 				})
 			end
@@ -551,9 +555,9 @@ local function draw_boxes(buf, old, new, textwidth)
 end
 
 -- Writes the images of links on lines next to each other to a gallery file, and puts one link to it
--- in place of the links and the hashes under them. The file is named after the note, or after its
--- directory for an index.txt, with a number. A file of that name that lists the same images is
--- used again, as when the links come back with an undo.
+-- in place of the links and the hashes under them. The images keep their link, alt and caption.
+-- The file is named after the note, or after its directory for an index.txt, with a number. A file
+-- of that name that lists the same images is used again, as when the links come back with an undo.
 local function gather_gallery(buf, gather)
 	local note = vim.api.nvim_buf_get_name(buf)
 	local assets = vim.fs.joinpath(vim.fs.dirname(note), "assets")
@@ -564,7 +568,7 @@ local function gather_gallery(buf, gather)
 
 	local rows, row = {}, {}
 	for _, link in ipairs(gather.links) do
-		table.insert(row, link.path:sub(#assets + 2))
+		table.insert(row, attributes.entry(link.path:sub(#assets + 2), link.fields))
 		if #row == converted_columns then
 			table.insert(rows, table.concat(row, " "))
 			row = {}
@@ -742,7 +746,6 @@ function render(buf)
 
 	placed[buf] = new
 
-
 	-- A gallery is laid out once the size of every image in it has been read.
 	if waiting then
 		vim.defer_fn(function()
@@ -872,6 +875,7 @@ function M.setup()
 		pattern = "*.gallery",
 		group = group,
 		callback = function(event)
+			require("config.core.helpgallery").warn(event.match)
 			local link = "|" .. vim.fs.basename(event.match) .. "|"
 			for buf in pairs(attached) do
 				if vim.api.nvim_buf_is_valid(buf) and table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"):find(link, 1, true) then

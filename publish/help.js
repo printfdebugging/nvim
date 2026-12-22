@@ -80,7 +80,7 @@
     picture.alt = image.alt;
     const caption = document.createElement("div");
     caption.className = "caption";
-    caption.textContent = `${image.alt}  ${image.dataset.size || `${image.naturalWidth}x${image.naturalHeight}`}`;
+    caption.textContent = `${image.dataset.caption || image.alt}  ${image.dataset.size || `${image.naturalWidth}x${image.naturalHeight}`}`;
     element.append(backdrop, picture, caption);
     document.body.appendChild(element);
     viewer = { element, backdrop, picture, caption, image };
@@ -778,7 +778,7 @@
     }, { signal });
 
     // A click puts the cursor on the cell under the pointer, a click on a link follows it, and a
-    // click on an image opens it in the viewer.
+    // click on an image without a link opens it in the viewer.
     buffer.addEventListener("click", (event) => {
       const box = buffer.getBoundingClientRect();
       const width = cursor.getBoundingClientRect().width || lineHeight() / 2.33;
