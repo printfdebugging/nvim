@@ -6,7 +6,7 @@ return {
 	config = function()
 		require("conform").setup({
 			formatters_by_ft = {
-				lua = { "stylua" },
+				lua = { lsp_format = "prefer" },
 				c = { "clang-format" },
 				cpp = { "clang-format" },
 				objc = { "clang-format" },
