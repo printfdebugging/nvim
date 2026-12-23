@@ -1411,11 +1411,15 @@ function M.publish(root, out, options)
 		note.view.close()
 	end
 
+	-- The tags go in order, so the file changes only when a tag does.
 	local site_tags = {}
-	for name, target in pairs(tags) do
-		site_tags[name] = page_href("", target.page, target.anchor)
+	local names = vim.tbl_keys(tags)
+	table.sort(names)
+	for _, name in ipairs(names) do
+		local target = tags[name]
+		table.insert(site_tags, vim.json.encode(name) .. ":" .. vim.json.encode(page_href("", target.page, target.anchor)))
 	end
-	write_file(vim.fs.joinpath(out, "tags.js"), "window.helpTags = " .. vim.json.encode(site_tags) .. ";\n")
+	write_file(vim.fs.joinpath(out, "tags.js"), "window.helpTags = {" .. table.concat(site_tags, ",") .. "};\n")
 
 	if config.url then
 		local feed_notes = {}
@@ -1450,7 +1454,8 @@ function M.publish(root, out, options)
 			bold_italic = { "bold", "italic" },
 		}
 		local face = '@font-face { font-family: "site"; src: url("assets/%s"); font-weight: %s; font-style: %s; font-display: swap; }\n'
-		for name, style in pairs(styles) do
+		for _, name in ipairs({ "regular", "bold", "italic", "bold_italic" }) do
+			local style = styles[name]
 			if faces[name] then
 				stylesheet = stylesheet .. face:format(faces[name], style[1], style[2])
 			end
