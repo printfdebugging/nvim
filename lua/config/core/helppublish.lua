@@ -463,6 +463,7 @@ local function new_palette()
 			"  --selected-fg: " .. selected_fg .. ";",
 			"  --selected-bg: " .. selected_bg .. ";",
 			"  --nontext: " .. (hex(get("NonText").fg) or hex(fg)) .. ";",
+			"  --link: " .. (hex(get("@markup.link.vimdoc").fg or get("@markup.link").fg) or hex(fg)) .. ";",
 			"  --error: " .. (hex(get("ErrorMsg").fg) or "#e06c75") .. ";",
 			"  --cell-ratio: " .. (cell.height / cell.width) .. ";",
 			"}",
