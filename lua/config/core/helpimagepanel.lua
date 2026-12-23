@@ -229,7 +229,7 @@ local function drawn_size(key)
 	if not box then
 		return nil
 	end
-	local rows = box.last - box.first + 1 - require("config.core.helpbox").spare_rows(box.side)
+	local rows = require("config.core.helpimages").image_rows(panel.note, box)
 	local cell = require("snacks").image.terminal.size()
 	local drawn = { cellw = box.width, cellh = rows, width = box.width * cell.cell_width, height = rows * cell.cell_height }
 	return drawn[key]
@@ -410,7 +410,7 @@ local function describe(link)
 	if not box then
 		return "drawn where its link is"
 	end
-	local rows = box.last - box.first + 1 - require("config.core.helpbox").spare_rows(box.side)
+	local rows = require("config.core.helpimages").image_rows(panel.note, box)
 	local where = {
 		left = "beside the text, on the left",
 		right = "beside the text, on the right",

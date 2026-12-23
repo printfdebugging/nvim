@@ -116,12 +116,6 @@ function M.room(box, textwidth)
 	return math.max(10, textwidth - box.width - #M.GAP)
 end
 
--- The rows of hashes a box keeps empty under its image. A box with text beside it keeps one, so the
--- text that goes on under the image stands about as far from it as the text beside it.
-function M.spare_rows(side)
-	return side == "centre" and 0 or 1
-end
-
 -- The side an image link asks for with a word after the image name: left, right or center.
 function M.asked_side(inner)
 	local sides = { left = "left", right = "right", center = "centre" }
@@ -332,6 +326,31 @@ local function prose_under(lines, last, in_item)
 		row = row + 1
 	end
 	return rows
+end
+
+-- The rows a box takes under an image of the given height, for the side it is to stand on. A box
+-- whose text goes on under the image takes one, so that text stands about as far from the image as
+-- the text beside it. Text that ends in that row still counts, so the row stays while it holds text.
+function M.spare_rows(lines, box, side, height)
+	if side == "centre" then
+		return 0
+	end
+	for row = box.first + height, box.last do
+		if M.text_of(box, lines[row]) ~= "" then
+			return 1
+		end
+	end
+	return #prose_under(lines, box.last, true) > 0 and 1 or 0
+end
+
+-- The rows of a box its image fills, from the aspect of the image in cells: all of them, or all but
+-- the spare one, whichever is closer to the height the image has at the width of the box.
+function M.image_rows(box, aspect)
+	local rows = box.last - box.first + 1
+	if box.side == "centre" or rows == 1 then
+		return rows
+	end
+	return box.width / aspect < rows - 0.5 and rows - 1 or rows
 end
 
 local function continuation(lines, box)

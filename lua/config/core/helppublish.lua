@@ -604,10 +604,9 @@ local function layout_images(groups, lines, textwidth)
 				covered_rows[covered_row] = true
 			end
 		elseif box then
-			-- The image fills the rows of the box but the spare ones under it.
+			-- The image fills the rows of the box but a spare one under it.
 			local block = blocks[#blocks]
-			local height = math.max(1, block.rows - helpbox.spare_rows(box.side))
-			table.insert(placements, { link = first, row = block.row, col = block.col, width = box.width, height = height })
+			table.insert(placements, { link = first, row = block.row, col = block.col, width = box.width, height = helpbox.image_rows(box, aspect(first.path)) })
 		elseif #group == 1 and first.alone then
 			local a = aspect(first.path)
 			local max_width = math.min(first.width and math.ceil(first.width / cell.width) or limits.width, limits.width, room)

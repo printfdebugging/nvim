@@ -408,6 +408,38 @@ local function gallery_layout(path, textwidth, side)
 	return layout, { paths = paths, broken = broken, names = gallery.images }, false
 end
 
+-- The width, height and side in cells the image or the gallery of a box takes, and for a gallery its
+-- layout and files, as gallery_layout gives them. The last value is whether a size is still being
+-- read. Without a width the box cannot be drawn yet, or at all.
+local function box_size(box, dir, cell, textwidth)
+	local path = vim.fs.joinpath(dir, "assets", box.name)
+	if box.gallery then
+		local side = box.align or "centre"
+		local layout, files, measuring = gallery_layout(path, textwidth, side)
+		if not layout then
+			return nil, nil, nil, nil, nil, measuring
+		end
+		return layout.width, layout.height, side, layout, files, measuring
+	end
+	local exists = vim.uv.fs_stat(path) ~= nil
+	local ratio = exists and aspect(path)
+	if not ratio then
+		return nil, nil, nil, nil, nil, exists and ratio == nil
+	end
+	-- A box takes the size and the side its link gives, as when a word in the link is edited.
+	local width, height, side = fit(box, ratio, cell, textwidth)
+	return width, height, side, nil, nil, false
+end
+
+-- The rows of a box its image or gallery fills, without the spare one under it.
+function M.image_rows(buf, box)
+	local rows = box.last - box.first + 1
+	local textwidth = vim.bo[buf].textwidth > 0 and vim.bo[buf].textwidth or 78
+	local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
+	local _, height = box_size(box, dir, Snacks.image.terminal.size(), textwidth)
+	return math.min(rows, height or rows)
+end
+
 -- Draws the image of a placement key with the given options over the hashes of a box, keeping the
 -- placement of the last pass when it shows the same image at the same size. Returns whether the
 -- image is still being measured or scaled.
@@ -451,7 +483,7 @@ end
 -- image gets the blank lines it needs. Returns whether a size is still being read.
 local function draw_boxes(buf, old, new, textwidth)
 	local helpbox = require("config.core.helpbox")
-	local _, boxes = helpbox.snapshot(buf)
+	local lines, boxes = helpbox.snapshot(buf)
 	local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
 	local cell = Snacks.image.terminal.size()
 	local waiting = false
@@ -460,35 +492,28 @@ local function draw_boxes(buf, old, new, textwidth)
 
 	for _, box in ipairs(boxes) do
 		local path = vim.fs.joinpath(dir, "assets", box.name)
+		local width, height, side, layout, files, measuring = box_size(box, dir, cell, textwidth)
+		waiting = waiting or measuring
+		if not width then
+			goto next_box
+		end
 		-- The images to draw, each { path, row, col, width, height } in cells from the top left
-		-- cell of the box, and the size and side the box takes.
-		local images, width, height, side
-		if box.gallery then
-			side = box.align or "centre"
-			local layout, files, measuring = gallery_layout(path, textwidth, side)
-			waiting = waiting or measuring
-			if not layout then
-				goto next_box
-			end
+		-- cell of the box.
+		local images
+		if layout then
 			images = {}
 			for index, item in pairs(layout.items) do
 				images[index] = { path = files.paths[index], name = files.names[index], broken = files.broken[index], row = item.row, col = item.col, width = item.width, height = item.height }
 			end
-			width, height = layout.width, layout.height
 		else
-			local ratio = vim.uv.fs_stat(path) and aspect(path)
-			if ratio == nil then
-				waiting = vim.uv.fs_stat(path) ~= nil or waiting
-				goto next_box
-			end
-			-- A box takes the size and the side its link gives, as when a word in the link is edited.
-			width, height, side = fit(box, ratio, cell, textwidth)
-			local image_rows = math.max(1, box.last - box.first + 1 - helpbox.spare_rows(box.side))
-			images = { { path = path, row = 0, col = 0, width = box.width, height = image_rows } }
+			images = { { path = path, row = 0, col = 0, width = box.width, height = math.min(height, box.last - box.first + 1) } }
 		end
 
-		local rows = height + helpbox.spare_rows(side)
-		if not resize and (width ~= box.width or rows ~= box.last - box.first + 1 or side ~= box.side) then
+		local rows = height + helpbox.spare_rows(lines, box, side, height)
+		-- While text is typed, the box keeps its rows, and it takes or gives up the spare one when
+		-- insert mode ends.
+		local typing = vim.api.nvim_get_mode().mode:find("^[iR]") ~= nil
+		if not resize and (width ~= box.width or (rows ~= box.last - box.first + 1 and not typing) or side ~= box.side) then
 			resize = { box = box, width = width, height = rows, side = side }
 		end
 
@@ -647,7 +672,7 @@ function render(buf)
 					local layout, _, measuring = gallery_layout(link.path, textwidth, side)
 					waiting = waiting or measuring
 					if layout then
-						convert = { row = link.row, blank = link.blank, width = layout.width, height = layout.height + helpbox.spare_rows(side), side = side }
+						convert = { row = link.row, blank = link.blank, width = layout.width, height = layout.height, side = side }
 					end
 				else
 					local ratio = aspect(link.path)
@@ -656,7 +681,7 @@ function render(buf)
 					else
 						local sizes = { pixel_width = link.width, pixel_height = link.height, cell_width = link.cell_width, cell_height = link.cell_height, align = link.align }
 						local width, height, side = fit(sizes, ratio, cell, textwidth)
-						convert = { row = link.row, blank = link.blank, width = width, height = height + helpbox.spare_rows(side), side = side }
+						convert = { row = link.row, blank = link.blank, width = width, height = height, side = side }
 					end
 				end
 			end
