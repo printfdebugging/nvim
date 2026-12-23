@@ -893,9 +893,9 @@ local function links_html(config, up)
 end
 
 -- The widest a cell gets on the page, in CSS pixels: help.css sets the font size to at most
--- 18.75px, and a character of a monospace font is 0.6 of it wide. A small copy of an image has two
+-- 15px, and a character of a monospace font is 0.6 of it wide. A small copy of an image has two
 -- pixels for each CSS pixel of its cells at that size, as a screen with a scale of 2 shows them.
-local page_cell_width = 18.75 * 0.6
+local page_cell_width = 15 * 0.6
 local small_copy_scale = 2
 
 -- Formats whose small copy would lose what they are: an SVG draws at any size, and a GIF may move.
