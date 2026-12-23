@@ -2,7 +2,7 @@
 
 ((word) @tasklist.green
  (#any-of? @tasklist.green 
-   "todo:"
+   "done:"
    "next:"
    "note:"
    "doing:"
@@ -12,6 +12,7 @@
 
 ((word) @tasklist.yellow
  (#any-of? @tasklist.yellow
+   "todo:"
    "later:"
    "halt:"
    "warn:"
