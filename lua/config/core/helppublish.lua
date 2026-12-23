@@ -574,11 +574,13 @@ end
 -- starts on its first link and covers the lines under its last link, hashes or blank, and any
 -- other image covers the blank lines under its link. Returns where each
 -- image stands, the blank lines to add or, with a negative count, to drop, so an image that is not
--- in a block keeps one spare line under it, and the rows whose hashes a gallery covers.
+-- in a block keeps one spare line under it, the rows whose hashes a gallery covers, and the blocks
+-- of hashes, each { row, rows, col, width, side }.
 local function layout_images(groups, lines, textwidth)
 	local placements = {}
 	local inserts = {}
 	local covered_rows = {}
+	local blocks = {}
 	local limits = image_limits()
 	local room = textwidth - 2 * margin
 	local helpbox = require("config.core.helpbox")
@@ -591,18 +593,21 @@ local function layout_images(groups, lines, textwidth)
 		local first, last = group[1], group[#group]
 		local box = #group == 1 and first.alone and boxes[first.row]
 		local gallery = box and box.gallery and require("config.core.helpgallery").read(first.path)
+		if box then
+			-- Hashes on the right stand at the margin, where helpimages draws the image.
+			local col = box.side == "right" and math.max(0, textwidth - box.width) or box.column
+			table.insert(blocks, { row = box.first - 1, rows = box.last - box.first + 1, col = col, width = box.width, side = box.side })
+		end
 		if gallery then
 			gallery_placements(placements, gallery, vim.fs.dirname(first.path), box.first - 1, box.column, textwidth, box.side)
 			for covered_row = box.first - 1, box.last - 1 do
 				covered_rows[covered_row] = true
 			end
 		elseif box then
-			-- Hashes on the right stand at the margin, where helpimages draws the image.
-			local col = box.side == "right" and math.max(0, textwidth - box.width) or box.column
 			-- The image fills the rows of the box but the spare ones under it.
-			local rows = box.last - box.first + 1
-			local height = math.max(1, rows - helpbox.spare_rows(box.side))
-			table.insert(placements, { link = first, row = box.first - 1, col = col, width = box.width, height = height, rows = rows, hashes = box.side })
+			local block = blocks[#blocks]
+			local height = math.max(1, block.rows - helpbox.spare_rows(box.side))
+			table.insert(placements, { link = first, row = block.row, col = block.col, width = box.width, height = height })
 		elseif #group == 1 and first.alone then
 			local a = aspect(first.path)
 			local max_width = math.min(first.width and math.ceil(first.width / cell.width) or limits.width, limits.width, room)
@@ -648,7 +653,7 @@ local function layout_images(groups, lines, textwidth)
 		end
 	end
 
-	return placements, inserts, covered_rows
+	return placements, inserts, covered_rows, blocks
 end
 
 local function display_width(char)
@@ -1028,7 +1033,7 @@ local function render(note, tags, palette, out, config, progress)
 
 	local dir = vim.fs.dirname(note.path)
 	local images = find_images(lines, dir, found.code_rows)
-	local placements, inserts, covered_rows = layout_images(group_images(images), lines, view.textwidth)
+	local placements, inserts, covered_rows, blocks = layout_images(group_images(images), lines, view.textwidth)
 	for row in pairs(note.drop_rows or {}) do
 		table.insert(inserts, { after = row - 1, count = -1 })
 	end
@@ -1070,19 +1075,19 @@ local function render(note, tags, palette, out, config, progress)
 		rows[1].level = 1
 	end
 
-	-- An image covers its hashes. Hashes on the right are the last stretch of hashes on their line,
-	-- wherever concealed text before them puts it, and other hashes are the ones under the image. A
-	-- gallery covers every line of hashes under it.
+	-- An image or a gallery covers its hashes, and the text beside them stays. Hashes on the right are
+	-- the last stretch of hashes on their line, wherever concealed text before them puts it, and other
+	-- hashes are the ones in the columns of the block. A line of hashes alone under a gallery is empty.
 	for row in pairs(covered_rows) do
 		if lines[row + 1]:match("^[%s#]*$") then
 			rows[row + 1] = {}
 		end
 	end
-	for _, p in ipairs(placements) do
-		for row = p.row + 1, p.row + (p.hashes and p.rows or 0) do
+	for _, block in ipairs(blocks) do
+		for row = block.row + 1, block.row + block.rows do
 			local cells = rows[row] or {}
-			local from, to = p.col + 1, p.col + p.width
-			if p.hashes == "right" then
+			local from, to = block.col + 1, block.col + block.width
+			if block.side == "right" then
 				to = #cells
 				while to > 0 and cells[to].char ~= "#" do
 					to = to - 1
