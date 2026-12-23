@@ -214,7 +214,7 @@ local function scaled(path, options)
 	end
 
 	local stat = assert(vim.uv.fs_stat(path))
-	local name = ("%s-%dx%d.png"):format(vim.fn.sha256(path .. stat.mtime.sec .. stat.size):sub(1, 16), width, height)
+	local name = ("%s-%dx%d%s.png"):format(vim.fn.sha256(path .. stat.mtime.sec .. stat.size):sub(1, 16), width, height, path:lower():match("%.svg$") and "-clear" or "")
 	local target = vim.fs.joinpath(scaled_dir, name)
 	if vim.uv.fs_stat(target) then
 		return target
@@ -225,7 +225,8 @@ local function scaled(path, options)
 		vim.fn.mkdir(scaled_dir, "p")
 		-- The copy is marked 96 hashes per inch, so it is drawn at its pixel size times the terminal
 		-- scale, which is never smaller than the cells it was scaled for.
-		local args = { path .. "[0]", "-limit", "thread", "1", "-resize", width .. "x" .. height .. ">", "-units", "PixelsPerInch", "-density", "96" }
+		-- An SVG is drawn on a background, which is white unless it is told otherwise.
+		local args = { "-background", "none", path .. "[0]", "-limit", "thread", "1", "-resize", width .. "x" .. height .. ">", "-units", "PixelsPerInch", "-density", "96" }
 		scale(args, "png", target, function()
 			scaling[target] = nil
 		end)

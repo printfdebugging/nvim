@@ -10,6 +10,8 @@ return {
 	opts = {
 		image = {
 			enabled = true,
+			-- Without this, an SVG is drawn on white.
+			convert = { magick = { svg = { "-background", "none", "-density", 192, "{src}[{page}]" } } },
 			doc = {
 				enabled = false,
 				inline = true,
