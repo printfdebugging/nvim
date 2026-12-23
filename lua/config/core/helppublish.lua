@@ -1435,8 +1435,7 @@ function M.publish(root, out, options)
 		local entries = { '<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' }
 		for _, note in ipairs(public) do
 			local address = base .. "/" .. (note.rel == "" and "" or url_escape(note.rel) .. "/")
-			local changed = os.date("!%Y-%m-%d", vim.uv.fs_stat(note.path).mtime.sec)
-			table.insert(entries, ("  <url><loc>%s</loc><lastmod>%s</lastmod></url>"):format(html_escape(address), changed))
+			table.insert(entries, ("  <url><loc>%s</loc><lastmod>%s</lastmod></url>"):format(html_escape(address), note.feed.changed:sub(1, 10)))
 		end
 		table.insert(entries, "</urlset>")
 		write_file(vim.fs.joinpath(out, "sitemap.xml"), table.concat(entries, "\n") .. "\n")
