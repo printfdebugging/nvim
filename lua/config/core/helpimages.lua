@@ -156,20 +156,35 @@ local function rows_in_reach(buf)
 end
 
 -- The pixel size of each image: a table once known, "measuring" while magick reads it, false where
--- it cannot be read. A PNG carries its size in its header.
+-- it cannot be read. Most formats carry their size in the header, and magick reads the others, such as
+-- AVIF. It can fail when many images are read at once, so it is asked again before giving up.
 local sizes = {}
+local identify_tries = 3
+
+local function identify(path, tries)
+	vim.system({ "magick", "identify", "-format", "%w %h", path .. "[0]" }, {}, function(result)
+		local width, height = (result.stdout or ""):match("^(%d+) (%d+)")
+		vim.schedule(function()
+			if not width and tries > 1 then
+				vim.defer_fn(function()
+					identify(path, tries - 1)
+				end, 200)
+				return
+			end
+			sizes[path] = width and { width = tonumber(width), height = tonumber(height) } or false
+		end)
+	end)
+end
 
 local function size_of(path)
-	if sizes[path] == nil and path:lower():match("%.png$") then
-		sizes[path] = Snacks.image.util.dim(path)
-	elseif sizes[path] == nil then
-		sizes[path] = "measuring"
-		vim.system({ "magick", "identify", "-format", "%w %h", path .. "[0]" }, {}, function(result)
-			local width, height = (result.stdout or ""):match("^(%d+) (%d+)")
-			vim.schedule(function()
-				sizes[path] = width and { width = tonumber(width), height = tonumber(height) } or false
-			end)
-		end)
+	if sizes[path] == nil then
+		local width, height = require("config.core.helpsize").read(path)
+		if width and height and width > 0 and height > 0 then
+			sizes[path] = { width = width, height = height }
+		else
+			sizes[path] = "measuring"
+			identify(path, identify_tries)
+		end
 	end
 
 	return sizes[path]
