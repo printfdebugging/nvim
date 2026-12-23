@@ -735,7 +735,19 @@ local function cells_html(cells, palette)
 		run_text = {}
 	end
 
-	for _, c in ipairs(cells) do
+	-- The space in front of a hidden ~, or where hashes stood, would let the cursor go past the text
+	-- and scroll the page sideways, so a line ends at its last cell that draws something.
+	local last = #cells
+	while last > 0 do
+		local c = cells[last]
+		if c.char ~= " " or c.link or c.anchor or palette.class(c.group) then
+			break
+		end
+		last = last - 1
+	end
+
+	for index = 1, last do
+		local c = cells[index]
 		local class = palette.class(c.group)
 		if c.link ~= open_link or class ~= run_class or c.anchor then
 			flush()
