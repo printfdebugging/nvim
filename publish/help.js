@@ -172,7 +172,9 @@
     buffer.appendChild(cursor);
 
     // Images are laid out on the terminal's cells, --cell-ratio as high as they are wide, so the line
-    // height follows the width of a character in the font the browser picked.
+    // height follows the width of a character in the font the browser picked. The width is measured
+    // over many characters, as the browser rounds that of a single one, such as the cursor.
+    let cellWidth = 1;
     function fitCells() {
       const probe = document.createElement("span");
       probe.textContent = "0".repeat(100);
@@ -180,6 +182,7 @@
       lines[0].appendChild(probe);
       const width = probe.getBoundingClientRect().width / 100;
       probe.remove();
+      cellWidth = width || 1;
       const ratio = Number(getComputedStyle(document.documentElement).getPropertyValue("--cell-ratio")) || 21 / 9;
       document.documentElement.style.setProperty("--lh", `${width * ratio}px`);
       bars.style.width = `${buffer.parentElement.getBoundingClientRect().width}px`;
@@ -260,16 +263,17 @@
       drawCursor();
     }
 
-    // The column scrolls sideways only as far as it takes to keep the cursor's cell in view.
+    // The column scrolls sideways only as far as it takes to keep the cursor's cell in view. A part
+    // of a pixel past the edge is rounding, and does not scroll.
     function scrollToColumn(c) {
       const view = buffer.parentElement;
       const style = getComputedStyle(view);
-      const width = cursor.getBoundingClientRect().width || 1;
+      const width = cellWidth;
       const shown = view.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       const left = c * width;
       if (left < view.scrollLeft) {
         view.scrollLeft = left;
-      } else if (left + width > view.scrollLeft + shown) {
+      } else if (left + width > view.scrollLeft + shown + 1) {
         view.scrollLeft = left + width - shown;
       }
     }
@@ -781,9 +785,8 @@
     // click on an image without a link opens it in the viewer.
     buffer.addEventListener("click", (event) => {
       const box = buffer.getBoundingClientRect();
-      const width = cursor.getBoundingClientRect().width || lineHeight() / 2.33;
       const r = Math.floor((event.clientY - box.top) / lineHeight());
-      const c = Math.floor((event.clientX - box.left) / width);
+      const c = Math.floor((event.clientX - box.left) / cellWidth);
       if (window.getSelection().toString() === "") {
         moveTo(r, c);
       }
