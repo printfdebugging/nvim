@@ -74,6 +74,7 @@ vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave" }, {
 		helpbox.check(args.buf)
 	end,
 })
+helpbox.forget(buf)
 helpbox.convert_dots(buf)
 helpbox.check(buf)
 

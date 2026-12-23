@@ -942,6 +942,13 @@ local function whole(box, record, lines, last, textwidth)
 	return true
 end
 
+-- Drops the records of a buffer's boxes, as when its file is read again and the boxes in it are not
+-- the ones recorded. The next check records them as they stand.
+function M.forget(buf)
+	vim.api.nvim_buf_clear_namespace(buf, box_namespace, 0, -1)
+	records[buf] = nil
+end
+
 -- Keeps every box of a buffer as it was laid out. A box that lost lines, or had lines put among its
 -- hashes, is laid out again at its size, with the text it holds. A box whose link is gone loses its
 -- hashes. A box seen for the first time is recorded as it stands.
