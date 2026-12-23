@@ -133,7 +133,8 @@ local function parse_diffopt()
     iwhiteall = 'ignore_whitespace',
   }
 
-  local diffopt = vim.opt.diffopt:get() --[[@as string[] ]]
+  -- Not vim.opt.diffopt:get(): since nvim 0.13 it returns a map, not a list.
+  local diffopt = vim.split(vim.o.diffopt, ',', { plain = true, trimempty = true })
   for _, o in ipairs(diffopt) do
     if optmap[o] then
       r[optmap[o]] = true
