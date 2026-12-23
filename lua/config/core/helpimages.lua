@@ -462,6 +462,7 @@ local function place_in_box(buf, old, new, key, path, options, image)
 	if not placement then
 		placement = Snacks.image.placement.new(buf, source, Snacks.config.merge({}, Snacks.image.config.doc, options))
 		placement.source = source
+		require("config.core.helpanimation").play(placement.img, path)
 	elseif not vim.deep_equal(placement.options, options) or not cells_in_place(buf, placement) then
 		-- The image the terminal holds is placed again where its hashes are now.
 		placement.opts = Snacks.config.merge({}, Snacks.image.config.doc, options)
@@ -730,6 +731,7 @@ function render(buf)
 					if not placement then
 						placement = Snacks.image.placement.new(buf, source, opts)
 						placement.source = source
+						require("config.core.helpanimation").play(placement.img, link.path)
 					else
 						placement.opts = opts
 						placement._state = nil

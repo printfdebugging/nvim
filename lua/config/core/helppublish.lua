@@ -157,20 +157,6 @@ local function image_size(path)
 	return identify_size(path)
 end
 
--- Whether a WebP or an AVIF image moves, from its header: a flag in an extended WebP, and the brand
--- avis in the file type box of an AVIF.
-local function is_animated(path)
-	local data = read_file(path, 1024)
-	if not data or #data < 24 then
-		return false
-	end
-
-	if data:sub(1, 4) == "RIFF" and data:sub(9, 12) == "WEBP" then
-		return data:sub(13, 16) == "VP8X" and math.floor(data:byte(21) / 2) % 2 == 1
-	end
-	return data:sub(5, 8) == "ftyp" and data:sub(9, u32(data, 1)):find("avis", 1, true) ~= nil
-end
-
 -- The width of an image over its height, counted in cells. An image that cannot be read takes a
 -- square, as in the terminal.
 local function aspect(path)
@@ -949,7 +935,7 @@ local function small_copy(placement, dir, progress)
 	local pixels = page_cell_width * small_copy_scale
 	local box_width = math.ceil(placement.width * pixels)
 	local box_height = math.ceil(placement.height * pixels * cell.height / cell.width)
-	if not width or not height or (width <= box_width and height <= box_height) or is_animated(link.path) then
+	if not width or not height or (width <= box_width and height <= box_height) or require("config.core.helpanimation").is_animated(link.path) then
 		return nil
 	end
 
