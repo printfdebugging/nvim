@@ -952,11 +952,15 @@ function M.check(buf)
 	end
 
 	local textwidth = textwidth_of(vim.bo[buf].textwidth)
-	local lines, found = M.snapshot(buf)
-	local boxes = {}
-	for _, box in ipairs(found) do
-		boxes[box.link] = box
+	local lines, found, boxes
+	local function read()
+		lines, found = M.snapshot(buf)
+		boxes = {}
+		for _, box in ipairs(found) do
+			boxes[box.link] = box
+		end
 	end
+	read()
 
 	records[buf] = records[buf] or {}
 	local marks = vim.api.nvim_buf_get_extmarks(buf, box_namespace, 0, -1, { details = true })
@@ -964,9 +968,13 @@ function M.check(buf)
 	table.sort(marks, function(a, b)
 		return a[2] > b[2]
 	end)
-	local changed = false
 	for _, mark in ipairs(marks) do
-		local id, link, details = mark[1], mark[2] + 1, mark[4]
+		-- Two marks can stand on one box after its link is written anew, so a change made for one mark
+		-- can move the rows of the next. Each mark and the lines are read as they stand now.
+		read()
+		local id = mark[1]
+		local at = vim.api.nvim_buf_get_extmark_by_id(buf, box_namespace, id, { details = true })
+		local link, details = (at[1] or 0) + 1, at[3] or { invalid = true }
 		local last = math.min(details.end_row or link, #lines)
 		local record = records[buf][id]
 		local box = boxes[link]
@@ -978,20 +986,22 @@ function M.check(buf)
 			remember(buf, link, record.width, record.height, record.side)
 		elseif box or is_image_link(lines[link]) then
 			repair(buf, lines, link, math.max(last, box and box.last or last), record, textwidth)
-			changed = true
 		else
-			if last >= link then
+			-- A new line written over the link moves the mark to the hashes. They stay while they are
+			-- the hashes of a box, which is recorded below.
+			local kept = false
+			for _, other in ipairs(found) do
+				kept = kept or (other.first <= last and other.last >= link)
+			end
+			if last >= link and not kept then
 				remove_hashes(buf, lines, link, last)
-				changed = true
 			end
 			vim.api.nvim_buf_del_extmark(buf, box_namespace, id)
 			records[buf][id] = nil
 		end
 	end
 
-	if changed then
-		_, found = M.snapshot(buf)
-	end
+	read()
 	for _, box in ipairs(found) do
 		if #vim.api.nvim_buf_get_extmarks(buf, box_namespace, { box.link - 1, 0 }, { box.link - 1, 0 }, {}) == 0 then
 			remember(buf, box.link, box.width, box.last - box.first + 1, box.side)
