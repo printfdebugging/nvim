@@ -98,6 +98,47 @@ body {
   object-position: center;
 }
 
+/* A chain in the corner tells an image with a link from one that opens in the viewer. Its size
+   follows the shorter side of the image, within bounds that keep it readable. The chain is a mask,
+   so it takes the colours of the theme. */
+.image-link {
+  container-type: size;
+}
+
+.image-link::before,
+.image-link::after {
+  --badge: clamp(0.8em, 11cqmin, 1.5em);
+  content: "";
+  position: absolute;
+  top: calc(var(--badge) * 0.3);
+  right: calc(var(--badge) * 0.3);
+  width: calc(var(--badge) * 1.7);
+  height: var(--badge);
+  pointer-events: none;
+}
+
+.image-link::before {
+  border-radius: calc(var(--badge) * 0.2);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+}
+
+.image-link::after {
+  --chain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='1 6 22 12' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M9 16H6A4 4 0 0 1 6 8H9M15 8H18A4 4 0 0 1 18 16H15M8.5 12H15.5'/%3E%3C/svg%3E");
+  background: var(--fg);
+  -webkit-mask: var(--chain) center / 70% auto no-repeat;
+  mask: var(--chain) center / 70% auto no-repeat;
+}
+
+.image-link:hover::before,
+.image-link:focus-visible::before {
+  background: var(--fg);
+}
+
+.image-link:hover::after,
+.image-link:focus-visible::after {
+  background: var(--bg);
+}
+
 /* The image viewer covers the window. help.js places the image and its caption on it in pixels. */
 #viewer {
   position: fixed;
