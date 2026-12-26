@@ -13,6 +13,7 @@
 ((word) @tasklist.yellow
  (#any-of? @tasklist.yellow
    "todo:"
+	 "draft:"
    "later:"
    "halt:"
    "warn:"
